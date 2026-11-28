@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme.dart';
 import '../../domain/models/song.dart';
 import '../../domain/state/playlist_state.dart';
+import '../now_playing/now_playing_theme.dart';
 import 'playlist_screen.dart' show showCreatePlaylistDialog;
 
 /// 「添加到歌单」弹层。
@@ -89,9 +90,7 @@ class AddToPlaylistSheet extends ConsumerWidget {
                           onTap: () {
                             notifier.addSongToPlaylist(p.id, song);
                             Navigator.pop(context);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('已添加到「${p.name}」')),
-                            );
+                            showPlaybackFeedback(context, '已添加到「${p.name}」');
                           },
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -146,7 +145,14 @@ class AddToPlaylistSheet extends ConsumerWidget {
 Future<void> showAddToPlaylistSheet(
   BuildContext context, {
   required Song song,
+  bool fromPlayer = false,
 }) {
+  if (fromPlayer || PlayerPopupTheme.appliesTo(context)) {
+    return showPlayerPopup<void>(
+      context,
+      (_) => AddToPlaylistSheet(song: song),
+    );
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,

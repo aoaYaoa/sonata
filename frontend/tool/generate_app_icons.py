@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
 """从品牌图形生成各平台的应用图标。
 
-源图 `assets/branding/sonata-mark.webp` 是纯图形（圆环 + 音符，1600x1600，
-无文字）。用它而不是带「SONATA」字样那张 lockup：应用图标在系统里会被裁成
-圆角矩形或圆形，60pt 下文字完全看不清，Android 的 maskable 还会把四周切掉。
-
-图形外接框是 x 262..1344 / y 288..1356。这里以它的中心为准裁一个略大的
-正方形（四周留 ~4% 呼吸），再按各平台要求导出。
+源图 `assets/branding/sonata-mark.webp` 已是正方形应用图标，按各平台尺寸导出。
 
 用法：
     python3 tool/generate_app_icons.py
@@ -19,20 +14,12 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "assets/branding/sonata-mark.webp"
 
-# 图形外接框 262..1344 / 288..1356，中心 (803, 822)。
-# 边长 1180 → 左右各留 49px、上下各留 56px，接近满幅的图标比例。
-SIDE = 1180
-LEFT = 803 - SIDE // 2  # 213
-TOP = 822 - SIDE // 2  # 232
-
 
 def load_mark() -> Image.Image:
-    """裁出图形，返回 RGB（App 图标不能带透明通道）。"""
-    src = Image.open(SRC).convert("RGB")
-    # 裁之前先确认图形完整落在画布里，越界会得到黑边。
-    if LEFT < 0 or TOP < 0 or LEFT + SIDE > src.width or TOP + SIDE > src.height:
-        raise SystemExit(f"裁剪区越界：{LEFT},{TOP} {SIDE}x{SIDE}，源图 {src.size}")
-    return src.crop((LEFT, TOP, LEFT + SIDE, TOP + SIDE))
+    with Image.open(SRC) as source:
+        if source.width != source.height:
+            raise SystemExit(f"应用图标源图应该为正方形，当前为 {source.size}")
+        return source.convert("RGB")
 
 
 def _corner_color(mark: Image.Image) -> tuple[int, int, int]:
@@ -46,12 +33,15 @@ def _corner_color(mark: Image.Image) -> tuple[int, int, int]:
     return (r, g, b)
 
 
-def resized(mark: Image.Image, size: int, pad_ratio: float = 0.0) -> Image.Image:
-    """缩放到 size；pad_ratio > 0 时四周留白（macOS 与 maskable 图标用）。"""
-    if pad_ratio <= 0:
-        return mark.resize((size, size), Image.LANCZOS)
+def padded(
+    mark: Image.Image,
+    size: int,
+    pad_ratio: float,
+    background: tuple[int, int, int] | None,
+) -> Image.Image:
     inner = int(size * (1 - pad_ratio * 2))
-    canvas = Image.new("RGB", (size, size), _corner_color(mark))
+    mode = "RGBA" if background is None else "RGB"
+    canvas = Image.new(mode, (size, size), background)
     canvas.paste(
         mark.resize((inner, inner), Image.LANCZOS),
         ((size - inner) // 2, (size - inner) // 2),
@@ -60,7 +50,7 @@ def resized(mark: Image.Image, size: int, pad_ratio: float = 0.0) -> Image.Image
 
 
 def write_ios(mark: Image.Image) -> None:
-    """iOS：25 个尺寸，不透明、不预裁圆角（系统自己裁）。"""
+    """iOS 图标保持不透明，由系统应用圆角遮罩。"""
     base = ROOT / "ios/Runner/Assets.xcassets/AppIcon.appiconset"
     for name, px in {
         "Icon-App-20x20@1x.png": 20,
@@ -100,7 +90,7 @@ def write_macos(mark: Image.Image) -> None:
         "app_icon_512.png": 512,
         "app_icon_1024.png": 1024,
     }.items():
-        resized(mark, px, pad_ratio=0.10).save(base / name, optimize=True)
+        padded(mark, px, 0.10, None).save(base / name, optimize=True)
 
 
 def write_android(mark: Image.Image) -> None:
@@ -121,26 +111,32 @@ def write_web(mark: Image.Image) -> None:
     base = ROOT / "web/icons"
     mark.resize((192, 192), Image.LANCZOS).save(base / "Icon-192.png", optimize=True)
     mark.resize((512, 512), Image.LANCZOS).save(base / "Icon-512.png", optimize=True)
+    mark.resize((16, 16), Image.LANCZOS).save(base.parent / "favicon.png", optimize=True)
     # maskable 会被裁成圆形/水滴，图形要缩进中间 60%。
-    resized(mark, 192, pad_ratio=0.20).save(
+    padded(mark, 192, 0.20, _corner_color(mark)).save(
         base / "Icon-maskable-192.png", optimize=True
     )
-    resized(mark, 512, pad_ratio=0.20).save(
+    padded(mark, 512, 0.20, _corner_color(mark)).save(
         base / "Icon-maskable-512.png", optimize=True
     )
 
 
+def write_windows(mark: Image.Image) -> None:
+    sizes = [(size, size) for size in (16, 24, 32, 48, 64, 128, 256)]
+    mark.resize((256, 256), Image.LANCZOS).save(
+        ROOT / "windows/runner/resources/app_icon.ico", sizes=sizes
+    )
+
+
 def write_app_assets(mark: Image.Image) -> None:
-    """App 内用的两份：1024 图标 + 播放页无封面时的占位图。"""
-    mark.resize((1024, 1024), Image.LANCZOS).save(
-        ROOT / "assets/branding/sonata-icon-1024.png", optimize=True
-    )
-    # 占位图会被圆形裁切（播放页唱片圆盘）。这里不能用 pad_ratio：
-    # 补边是纯色，裁成圆之后会露出一圈方形边界，很难看。
-    # 图形本身在裁切区里已经留了 ~4% 的边，直接满幅即可。
-    mark.resize((1024, 1024), Image.LANCZOS).save(
-        ROOT / "assets/app_icon.png", optimize=True
-    )
+    for name, size in {
+        "branding/sonata-icon-512.png": 512,
+        "branding/sonata-icon-1024.png": 1024,
+        "app_icon.png": 1024,
+    }.items():
+        mark.resize((size, size), Image.LANCZOS).save(
+            ROOT / "assets" / name, optimize=True
+        )
 
 
 def main() -> None:
@@ -151,8 +147,9 @@ def main() -> None:
     write_macos(mark)
     write_android(mark)
     write_web(mark)
+    write_windows(mark)
     write_app_assets(mark)
-    print(f"图标已生成（裁剪区 {LEFT},{TOP} {SIDE}x{SIDE}）")
+    print("应用图标已生成")
 
 
 if __name__ == "__main__":

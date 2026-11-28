@@ -23,10 +23,15 @@ class QueuePanel extends ConsumerStatefulWidget {
   /// 只给独立的一页开排序。
   final bool reorderable;
 
+  final bool showArtwork;
+  final ScrollController? scrollController;
+
   const QueuePanel({
     super.key,
     this.openPlayer = false,
     this.reorderable = false,
+    this.showArtwork = false,
+    this.scrollController,
   });
 
   @override
@@ -34,12 +39,14 @@ class QueuePanel extends ConsumerStatefulWidget {
 }
 
 class _QueuePanelState extends ConsumerState<QueuePanel> {
-  final _scrollController = ScrollController();
+  final _localScrollController = ScrollController();
+  ScrollController get _scrollController =>
+      widget.scrollController ?? _localScrollController;
   bool _didInitialScroll = false;
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _localScrollController.dispose();
     super.dispose();
   }
 
@@ -111,7 +118,7 @@ class _QueuePanelState extends ConsumerState<QueuePanel> {
     Widget buildRow(Song song, int index) {
       return SongRow(
         song: song,
-        showArtwork: false,
+        showArtwork: widget.showArtwork,
         // 队列里的行不显示序号：序号本身会随排序变，写了反而干扰
         // 「拖到第几位」的判断。
         onTap: () {

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,12 +9,15 @@ import 'package:solara_flutter/domain/models/lyric_line.dart';
 import 'package:solara_flutter/domain/models/song.dart';
 import 'package:solara_flutter/domain/state/player_state.dart';
 import 'package:solara_flutter/domain/state/queue_state.dart';
+import 'package:solara_flutter/presentation/now_playing/now_playing_artwork.dart';
 import 'package:solara_flutter/presentation/now_playing/now_playing_screen.dart';
 import 'package:solara_flutter/presentation/queue/queue_panel.dart';
+import 'package:solara_flutter/presentation/widgets/song_artwork.dart';
 import 'package:solara_flutter/services/persistent_state_service.dart';
 import 'package:solara_flutter/services/player_controller.dart';
 import 'package:solara_flutter/services/providers.dart';
 import 'package:solara_flutter/services/storage_service.dart';
+import 'package:solara_flutter/services/theme_controller.dart';
 
 const _currentSong = Song(
   id: 'current',
@@ -53,6 +58,13 @@ class _TestPlayer extends StateNotifier<PlayerState>
   Duration? lastSeek;
   Song? requestedSong;
 
+  void setArtwork(String? url) {
+    state = state.copyWith(artworkUrl: url, clearArtworkUrl: url == null);
+  }
+
+  @override
+  Song? get currentSong => state.currentSong;
+
   @override
   Future<void> seekTo(Duration position) async => lastSeek = position;
 
@@ -69,14 +81,23 @@ class _TestPlayer extends StateNotifier<PlayerState>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _TestArtworkTheme extends ThemeController {
+  void setPalette(String url, Color color) {
+    state = ThemeState(seedColor: color, artworkUrl: url);
+  }
+}
+
 Future<_TestPlayer> _openPlayer(
   WidgetTester tester,
   Size size, {
   double textScale = 1,
+  double bottomInset = 0,
+  Map<String, Object> preferences = const {},
+  _TestArtworkTheme? artworkTheme,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues(preferences);
   final persistence = PersistentStateService(storage: StorageService());
   final player = _TestPlayer();
   await tester.pumpWidget(
@@ -84,6 +105,8 @@ Future<_TestPlayer> _openPlayer(
       overrides: [
         persistentStateProvider.overrideWithValue(persistence),
         playerControllerProvider.overrideWith((ref) => player),
+        if (artworkTheme != null)
+          themeControllerProvider.overrideWith((ref) => artworkTheme),
         queueStateProvider.overrideWith(
           (ref) =>
               QueueStateNotifier(persistence: persistence)
@@ -94,9 +117,11 @@ Future<_TestPlayer> _openPlayer(
         theme: solaraTheme(brightness: Brightness.dark),
         builder:
             (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(textScale),
+                padding: EdgeInsets.only(bottom: bottomInset),
+                viewPadding: EdgeInsets.only(bottom: bottomInset),
+              ),
               child: child!,
             ),
         home: const NowPlayingScreen(),
@@ -108,6 +133,366 @@ Future<_TestPlayer> _openPlayer(
 }
 
 void main() {
+  testWidgets('open playback sheets follow changes to the cover palette', (
+    tester,
+  ) async {
+    final theme = _TestArtworkTheme();
+    final player = await _openPlayer(
+      tester,
+      const Size(430, 932),
+      artworkTheme: theme,
+    );
+    const firstCover = 'https://example.invalid/popup-first.png';
+    const secondCover = 'https://example.invalid/popup-second.png';
+    for (final (button, content) in [
+      (find.text('更多'), find.text('播放选项')),
+      (find.text('音质'), find.text('音质选择')),
+      (find.byTooltip('播放列表'), find.byType(QueuePanel)),
+      (find.text('歌单'), find.text('添加到歌单')),
+    ]) {
+      player.setArtwork(firstCover);
+      theme.setPalette(firstCover, const Color(0xFFD04629));
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final first = Theme.of(tester.element(content)).colorScheme;
+
+      player.setArtwork(secondCover);
+      theme.setPalette(secondCover, const Color(0xFF226FD9));
+      await tester.pumpAndSettle();
+      final second = Theme.of(tester.element(content)).colorScheme;
+      expect(second.surface, isNot(first.surface));
+      expect(second.primary, isNot(first.primary));
+      expect(
+        find.ancestor(
+          of: content,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Material && widget.color == second.surface,
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('歌单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建歌单'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    final previousTheme = Theme.of(tester.element(dialog)).colorScheme;
+    player.setArtwork(firstCover);
+    theme.setPalette(firstCover, const Color(0xFFD04629));
+    await tester.pumpAndSettle();
+    expect(
+      Theme.of(tester.element(dialog)).colorScheme.surfaceContainerHigh,
+      isNot(previousTheme.surfaceContainerHigh),
+    );
+  });
+
+  for (final (name, coverColor, background) in const [
+    ('blue', Color(0xFF2068D8), null),
+    ('teal-on-gray', Color(0xFF209898), Color(0xFF383838)),
+    ('warm', Color(0xFFA06840), null),
+    ('monochrome', Color(0xFF606060), null),
+  ]) {
+    testWidgets('extracts the $name palette from the cached cover', (
+      tester,
+    ) async {
+      final url = 'https://example.invalid/cached-palette-$name.png';
+      final controller = ThemeController();
+      addTearDown(controller.dispose);
+      final cache = PaintingBinding.instance.imageCache;
+
+      await tester.runAsync(() async {
+        final provider = ResizeImage(
+          NetworkImage(url),
+          width: artworkCacheWidth,
+        );
+        final key = await provider.obtainKey(ImageConfiguration.empty);
+        final picture = ui.PictureRecorder();
+        final canvas = Canvas(picture);
+        canvas.drawPaint(Paint()..color = background ?? coverColor);
+        if (background != null) {
+          canvas.drawRect(
+            const Rect.fromLTWH(0, 0, 4, 16),
+            Paint()..color = coverColor,
+          );
+        }
+        final image = picture.endRecording();
+        final pixels = image.toImageSync(16, 16);
+        image.dispose();
+        cache.putIfAbsent(
+          key,
+          () => OneFrameImageStreamCompleter(
+            Future.value(ImageInfo(image: pixels)),
+          ),
+        );
+        addTearDown(() => cache.evict(key));
+        await controller.updateFromArtwork(url);
+      });
+
+      expect(controller.state.artworkUrl, url);
+      expect(controller.state.seedColor, coverColor);
+    });
+  }
+
+  for (final layout in ['horizontal', 'vinyl']) {
+    testWidgets('$layout cycles all playback modes from the transport row', (
+      tester,
+    ) async {
+      await _openPlayer(
+        tester,
+        const Size(430, 932),
+        preferences: {'nowPlayingLayout': '"$layout"'},
+      );
+      final context = tester.element(find.byType(NowPlayingScreen));
+      final container = ProviderScope.containerOf(context, listen: false);
+      final previous = tester.getCenter(find.byTooltip('上一首'));
+      for (final (mode, tooltip, icon) in const [
+        (PlayMode.list, '列表循环', Icons.repeat_rounded),
+        (PlayMode.single, '单曲循环', Icons.repeat_one_rounded),
+        (PlayMode.random, '随机播放', Icons.shuffle_rounded),
+      ]) {
+        final button = find.byTooltip(tooltip);
+        expect(button, findsOneWidget);
+        expect(
+          find.descendant(of: button, matching: find.byIcon(icon)),
+          findsOneWidget,
+        );
+        expect(tester.getCenter(button).dx, lessThan(previous.dx));
+        expect(tester.getCenter(button).dy, previous.dy);
+        expect(container.read(queueStateProvider).playMode, mode);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+      expect(container.read(queueStateProvider).playMode, PlayMode.list);
+      expect(find.text('单曲循环'), findsNothing);
+    });
+
+    testWidgets('$layout follows the active cover palette', (tester) async {
+      final theme = _TestArtworkTheme();
+      final player = await _openPlayer(
+        tester,
+        const Size(430, 932),
+        preferences: {'nowPlayingLayout': '"$layout"'},
+        artworkTheme: theme,
+      );
+      const firstCover = 'https://example.invalid/first.png';
+      const nextCover = 'https://example.invalid/next.png';
+      const warm = Color(0xFFD04629);
+      const cool = Color(0xFF226FD9);
+
+      Color backgroundGlow() =>
+          tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byType(NowPlayingBackdrop),
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((box) => (box.decoration as BoxDecoration).gradient)
+              .whereType<RadialGradient>()
+              .single
+              .colors
+              .first;
+
+      final fallback = backgroundGlow();
+      player.setArtwork(firstCover);
+      theme.setPalette(firstCover, warm);
+      await tester.pumpAndSettle();
+      expect(backgroundGlow().withValues(alpha: 1), SolaraColors.vivid(warm));
+
+      player.setArtwork(nextCover);
+      await tester.pumpAndSettle();
+      expect(backgroundGlow(), fallback);
+      theme.setPalette(nextCover, cool);
+      await tester.pumpAndSettle();
+      expect(backgroundGlow().withValues(alpha: 1), SolaraColors.vivid(cool));
+
+      const grayscale = Color(0xFF606060);
+      theme.setPalette(nextCover, grayscale);
+      await tester.pumpAndSettle();
+      expect(backgroundGlow().withValues(alpha: 1), grayscale);
+
+      player.setArtwork(null);
+      await tester.pumpAndSettle();
+      expect(backgroundGlow(), fallback);
+    });
+  }
+
+  testWidgets('missing and failed covers show a neutral music note', (
+    tester,
+  ) async {
+    for (final url in [null, 'https://example.invalid/cover.png']) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.square(
+              dimension: 180,
+              child: NowPlayingCover(url: url, radius: 12),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.music_note_rounded), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Image && widget.image is AssetImage,
+        ),
+        findsNothing,
+      );
+    }
+  });
+
+  testWidgets('puts the horizontal player directly above the home indicator', (
+    tester,
+  ) async {
+    await _openPlayer(tester, const Size(430, 932), bottomInset: 34);
+    final transport = tester.getRect(find.byTooltip('播放音乐'));
+    expect(898 - transport.bottom, inInclusiveRange(6.0, 20.0));
+    expect(tester.getRect(find.byType(Slider)).bottom, lessThan(transport.top));
+  });
+
+  testWidgets('switches to vinyl and opens its queue on demand', (
+    tester,
+  ) async {
+    final player = await _openPlayer(
+      tester,
+      const Size(430, 932),
+      bottomInset: 34,
+    );
+    await tester.tap(find.byTooltip('更多播放设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放页样式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('黑胶唱片'));
+    await tester.pumpAndSettle();
+
+    final cover = find.byKey(const ValueKey('vinyl-cover'));
+    final title = find.descendant(
+      of: find.byType(PageView),
+      matching: find.text(_currentSong.name),
+    );
+    final nextSong = find.text(_nextSong.name);
+    expect(
+      tester.getRect(title).top,
+      greaterThan(tester.getRect(cover).bottom),
+    );
+    expect(nextSong, findsNothing);
+    expect(find.byType(QueuePanel), findsNothing);
+    final queue = find.byTooltip('播放列表');
+    expect(
+      tester.getCenter(queue).dx,
+      greaterThan(tester.getCenter(find.byTooltip('下一首')).dx),
+    );
+    await tester.tap(queue);
+    await tester.pumpAndSettle();
+    expect(find.byType(QueuePanel), findsOneWidget);
+    expect(find.byType(SongArtwork), findsNWidgets(2));
+    await tester.tap(nextSong);
+    expect(player.requestedSong, _nextSong);
+    expect(await StorageService().getJson<String>('nowPlayingLayout'), 'vinyl');
+  });
+
+  testWidgets('restores the vinyl layout from local preferences', (
+    tester,
+  ) async {
+    await _openPlayer(
+      tester,
+      const Size(430, 932),
+      preferences: {'nowPlayingLayout': '"vinyl"'},
+    );
+    expect(find.byKey(const ValueKey('vinyl-cover')), findsOneWidget);
+    expect(find.text(_nextSong.name), findsNothing);
+  });
+
+  for (final layout in ['horizontal', 'vinyl']) {
+    testWidgets('$layout centers both header tabs at large text sizes', (
+      tester,
+    ) async {
+      await _openPlayer(
+        tester,
+        const Size(320, 568),
+        textScale: 2,
+        preferences: {'nowPlayingLayout': '"$layout"'},
+      );
+      final song = find.text(layout == 'vinyl' ? '歌曲' : '播放');
+      final lyrics = find.text('歌词');
+      Rect button(Finder label) => tester.getRect(
+        find.ancestor(of: label, matching: find.byType(TextButton)).first,
+      );
+      final songTab = button(song);
+      final lyricsTab = button(lyrics);
+      expect(songTab.width, lyricsTab.width);
+      expect((songTab.left + lyricsTab.right) / 2, 160);
+      expect(tester.getCenter(song), songTab.center);
+      expect(tester.getCenter(lyrics), lyricsTab.center);
+      if (layout == 'vinyl') {
+        final capsule = tester.getRect(
+          find.byKey(const ValueKey('vinyl-tabs')),
+        );
+        expect(songTab.left - capsule.left, 4);
+        expect(capsule.right - lyricsTab.right, 4);
+        expect(songTab.top - capsule.top, 4);
+        expect(capsule.bottom - lyricsTab.bottom, 4);
+      }
+      await tester.tap(lyrics);
+      await tester.pumpAndSettle();
+      expect(button(lyrics), lyricsTab);
+      expect(
+        find.ancestor(
+          of: lyrics,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.selected == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets(
+      '$layout keeps audio quality visible and utilities inside More',
+      (tester) async {
+        await _openPlayer(
+          tester,
+          const Size(430, 932),
+          preferences: {'nowPlayingLayout': '"$layout"'},
+        );
+        expect(find.text('歌曲信息'), findsNothing);
+        expect(find.text('复制歌名'), findsNothing);
+        expect(find.byTooltip('音量'), findsNothing);
+        await tester.tap(find.text('音质'));
+        await tester.pumpAndSettle();
+        expect(find.text('音质选择'), findsOneWidget);
+        expect(find.text('无损 FLAC'), findsOneWidget);
+        final qualitySurface = tester.getRect(find.byType(BottomSheet));
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('更多'));
+        await tester.pumpAndSettle();
+        expect(find.text('播放选项'), findsOneWidget);
+        expect(find.text('1.0×'), findsOneWidget);
+        for (final label in ['音量', '倍速', '睡眠定时', '歌曲信息', '复制歌名']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(
+          tester.getCenter(find.text('音量')).dy,
+          lessThan(tester.getCenter(find.text('倍速')).dy),
+        );
+        expect(
+          tester.getRect(find.byType(BottomSheet)).width,
+          qualitySurface.width,
+        );
+        expect(find.text('单曲循环'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('shows current lyrics and tabs open a seekable lyrics page', (
     tester,
   ) async {
@@ -145,6 +530,7 @@ void main() {
     await tester.tap(queue);
     await tester.pumpAndSettle();
     expect(find.byType(QueuePanel), findsOneWidget);
+    expect(find.byType(SongArtwork), findsNWidgets(2));
     await tester.tap(find.text(_nextSong.name));
     expect(player.requestedSong, _nextSong);
   });

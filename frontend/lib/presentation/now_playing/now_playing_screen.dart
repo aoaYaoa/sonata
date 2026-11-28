@@ -10,19 +10,39 @@ import '../../domain/state/favorites_state.dart';
 import '../../domain/state/queue_state.dart';
 import '../../domain/state/settings_state.dart';
 import '../../services/eq_service.dart';
-import '../../services/image_headers.dart' show proxyImageUrl;
 import '../../services/player_controller.dart';
+import '../../services/providers.dart';
 import '../../services/sleep_timer_service.dart';
 import '../playlist/add_to_playlist_sheet.dart';
 import 'now_playing_artwork.dart';
 import 'now_playing_sheets.dart';
+import 'now_playing_theme.dart';
 
 const _muted = Color(0xFFC1BDCD);
 const _pink = Color(0xFFFF407D);
 const _white = Color(0xFFF9F7FF);
 const _sideInset = 22.0;
 
-enum _PlayerOption { quality, speed, timer, info }
+enum _PlayerOption { layout, quality, volume, speed, timer, info, copy }
+
+enum _PlayerLayout {
+  horizontal('横向封面'),
+  vinyl('黑胶唱片');
+
+  const _PlayerLayout(this.label);
+
+  final String label;
+}
+
+const _layoutStorageKey = 'nowPlayingLayout';
+final _playerLayoutProvider = FutureProvider<_PlayerLayout>((ref) async {
+  final saved = await ref
+      .watch(storageServiceProvider)
+      .getJson<String>(_layoutStorageKey);
+  return saved == _PlayerLayout.vinyl.name
+      ? _PlayerLayout.vinyl
+      : _PlayerLayout.horizontal;
+});
 
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
@@ -85,9 +105,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final song = ref.watch(
       playerControllerProvider.select((state) => state.currentSong),
     );
-    final artworkUrl = ref.watch(
-      playerControllerProvider.select((state) => state.artworkUrl),
-    );
     final lyrics = ref.watch(
       playerControllerProvider.select((state) => state.lyrics),
     );
@@ -115,11 +132,18 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 .map((line) => line.text)
                 .join('\n')
             : null;
-    final coverUrl =
-        artworkUrl == null || artworkUrl.isEmpty ? song?.picUrl : artworkUrl;
-    final cover =
-        coverUrl == null || coverUrl.isEmpty ? null : proxyImageUrl(coverUrl);
-    final shortcuts = _buildShortcuts(song);
+    final cover = ref.watch(playerArtworkUrlProvider);
+    final vinyl =
+        ref.watch(_playerLayoutProvider).valueOrNull == _PlayerLayout.vinyl;
+    final shortcuts = _buildShortcuts(song, vinyl: vinyl);
+    final details = _buildTrackDetails(
+      song,
+      lyric,
+      quality,
+      isPreview,
+      favorite,
+      vinyl: vinyl,
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -128,103 +152,74 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            NowPlayingBackdrop(coverUrl: cover),
+            const NowPlayingBackdrop(),
             SafeArea(
+              bottom: false,
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 640),
                   child: Column(
                     children: [
-                      _buildHeader(song),
+                      _buildHeader(song, vinyl: vinyl),
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, constraints) {
-                            final coverSize = constraints.maxWidth * .405;
-                            final heroHeight = math.max(
-                              coverSize,
-                              MediaQuery.textScalerOf(context).scale(18) * 7 +
-                                  18,
+                            final height = constraints.maxHeight;
+                            final textScale =
+                                MediaQuery.textScalerOf(context).scale(12) / 12;
+                            final pages = PageView(
+                              controller: _pages,
+                              onPageChanged: (page) {
+                                setState(() => _page = page);
+                                if (page == 1) {
+                                  _lyricTouchAt = null;
+                                  _followLyric(lyricIndex);
+                                }
+                              },
+                              children: [
+                                _buildCoverPage(cover, details, vinyl: vinyl),
+                                _buildLyrics(lyrics, lyricIndex),
+                              ],
                             );
-                            return SingleChildScrollView(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  minHeight: constraints.maxHeight,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    _sideInset,
-                                    10,
-                                    _sideInset,
-                                    18,
-                                  ),
-                                  child: Column(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceEvenly,
-                                    children: [
-                                      SizedBox(
-                                        height:
-                                            _page == 0
-                                                ? heroHeight
-                                                : math.max(
-                                                  heroHeight,
-                                                  constraints.maxHeight * .56,
-                                                ),
-                                        child: PageView(
-                                          controller: _pages,
-                                          onPageChanged: (page) {
-                                            setState(() => _page = page);
-                                            if (page == 1) {
-                                              _lyricTouchAt = null;
-                                              _followLyric(lyricIndex);
-                                            }
-                                          },
-                                          children: [
-                                            Row(
-                                              children: [
-                                                SizedBox.square(
-                                                  dimension: coverSize,
-                                                  child: NowPlayingCover(
-                                                    url: cover,
-                                                    radius: 15,
-                                                  ),
-                                                ),
-                                                SizedBox(
-                                                  width:
-                                                      constraints.maxWidth *
-                                                      .06,
-                                                ),
-                                                Expanded(
-                                                  child: _buildTrackDetails(
-                                                    song,
-                                                    lyric,
-                                                    quality,
-                                                    isPreview,
-                                                    favorite,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            _buildLyrics(lyrics, lyricIndex),
-                                          ],
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        child: shortcuts,
-                                      ),
-                                      const Column(
-                                        children: [
-                                          _ProgressBar(),
-                                          SizedBox(height: 6),
-                                          _TransportControls(),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                            final dock = Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                _sideInset,
+                                4,
+                                _sideInset,
+                                10,
                               ),
+                              child: Column(
+                                children: [
+                                  if (!vinyl) ...[
+                                    shortcuts,
+                                    SizedBox(
+                                      height: (height * .066).clamp(12.0, 52.0),
+                                    ),
+                                  ],
+                                  const _ProgressBar(),
+                                  const SizedBox(height: 6),
+                                  const _TransportControls(),
+                                  if (vinyl) shortcuts,
+                                ],
+                              ),
+                            );
+                            final bottom = SafeArea(top: false, child: dock);
+                            final minHeight = 270 + (textScale - 1) * 64;
+                            if (height < minHeight) {
+                              return SingleChildScrollView(
+                                child: Column(
+                                  children: [
+                                    SizedBox(
+                                      height: vinyl && _page == 0 ? 370 : 220,
+                                      child: pages,
+                                    ),
+                                    bottom,
+                                  ],
+                                ),
+                              );
+                            }
+                            return Column(
+                              children: [Expanded(child: pages), bottom],
                             );
                           },
                         ),
@@ -248,61 +243,131 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
-  Widget _buildHeader(Song? song) {
+  Widget _buildCoverPage(String? cover, Widget details, {required bool vinyl}) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final height = constraints.maxHeight;
+        final artSize = math.min(width * .60, math.max(112.0, height - 134));
+        return SingleChildScrollView(
+          primary: false,
+          padding: const EdgeInsets.symmetric(horizontal: _sideInset),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: height),
+            child:
+                vinyl
+                    ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: NowPlayingVinyl(url: cover, size: artSize),
+                        ),
+                        details,
+                      ],
+                    )
+                    : Align(
+                      alignment: const Alignment(0, -.38),
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            dimension: width * .405,
+                            child: NowPlayingCover(url: cover, radius: 15),
+                          ),
+                          SizedBox(width: width * .055),
+                          Expanded(child: details),
+                        ],
+                      ),
+                    ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHeader(Song? song, {required bool vinyl}) {
+    final labelSize = MediaQuery.textScalerOf(context).scale(14);
+    final tabHeight = math.max(48.0, labelSize * 1.5 + 12);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Stack(
         alignment: Alignment.center,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 94),
+            padding: const EdgeInsets.symmetric(horizontal: 56),
             child: Container(
-              constraints: const BoxConstraints(maxWidth: 136),
-              child: Row(
-                children: [
-                  for (final (index, label) in ['播放', '歌词'].indexed)
-                    Expanded(
-                      child: Semantics(
-                        selected: _page == index,
-                        child: TextButton(
-                          onPressed: () => _goToPage(index),
-                          style: TextButton.styleFrom(
-                            foregroundColor: _page == index ? _white : _muted,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            minimumSize: const Size(0, 32),
-                            textStyle: TextStyle(
-                              fontSize: 14,
-                              fontWeight:
-                                  _page == index
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
+              key: vinyl ? const ValueKey('vinyl-tabs') : null,
+              width: math.max(144, labelSize * 5 + 16),
+              padding: vinyl ? const EdgeInsets.all(4) : EdgeInsets.zero,
+              decoration:
+                  vinyl
+                      ? BoxDecoration(
+                        color: Colors.black12,
+                        borderRadius: BorderRadius.circular(28),
+                      )
+                      : null,
+              child: SizedBox(
+                height: tabHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, label)
+                        in [vinyl ? '歌曲' : '播放', '歌词'].indexed)
+                      Expanded(
+                        child: Semantics(
+                          selected: _page == index,
+                          child: TextButton(
+                            onPressed: () => _goToPage(index),
+                            style: TextButton.styleFrom(
+                              foregroundColor: _page == index ? _white : _muted,
+                              backgroundColor:
+                                  vinyl && _page == index
+                                      ? const Color(0x38D9D4E7)
+                                      : null,
+                              shape: const StadiumBorder(),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              textStyle: TextStyle(
+                                fontSize: 14,
+                                fontWeight:
+                                    _page == index
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                              ),
                             ),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(label),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                width: 24,
-                                height: 2,
-                                decoration: BoxDecoration(
-                                  color:
-                                      _page == index
-                                          ? _white
-                                          : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(2),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              alignment: Alignment.center,
+                              children: [
+                                Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(label, maxLines: 1),
+                                  ),
                                 ),
-                              ),
-                            ],
+                                if (!vinyl && _page == index)
+                                  Align(
+                                    alignment: Alignment.bottomCenter,
+                                    child: Container(
+                                      width: 24,
+                                      height: 2,
+                                      margin: const EdgeInsets.only(bottom: 4),
+                                      decoration: BoxDecoration(
+                                        color: _white,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -310,55 +375,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             alignment: Alignment.centerLeft,
             child: IconButton(
               tooltip: '返回',
-              icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 21),
+              icon: Icon(
+                vinyl
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.arrow_back_ios_new_rounded,
+                size: vinyl ? 29 : 21,
+              ),
               color: _white,
               onPressed: () => Navigator.of(context).maybePop(),
             ),
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '音量',
-                  icon: const Icon(Icons.volume_up_outlined, size: 22),
-                  color: _white,
-                  onPressed:
-                      () => showVolumeSheet(
-                        context,
-                        settings: ref.read(settingsStateProvider),
-                        settingsNotifier: ref.read(
-                          settingsStateProvider.notifier,
-                        ),
-                      ),
-                ),
-                PopupMenuButton<_PlayerOption>(
-                  tooltip: '更多播放设置',
-                  icon: const Icon(Icons.more_vert_rounded, color: _white),
-                  onSelected: (option) => _openOption(option, song),
-                  itemBuilder:
-                      (_) => [
-                        const PopupMenuItem(
-                          value: _PlayerOption.quality,
-                          child: Text('音质'),
-                        ),
-                        const PopupMenuItem(
-                          value: _PlayerOption.speed,
-                          child: Text('倍速'),
-                        ),
-                        const PopupMenuItem(
-                          value: _PlayerOption.timer,
-                          child: Text('睡眠定时'),
-                        ),
-                        if (song != null)
-                          const PopupMenuItem(
-                            value: _PlayerOption.info,
-                            child: Text('歌曲信息'),
-                          ),
-                      ],
-                ),
-              ],
+            child: IconButton(
+              tooltip: '更多播放设置',
+              icon: const Icon(Icons.more_vert_rounded, color: _white),
+              onPressed: () => _showMore(song),
             ),
           ),
         ],
@@ -366,11 +398,139 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
+  Future<void> _showMore(Song? song) async {
+    final layout =
+        ref.read(_playerLayoutProvider).valueOrNull ?? _PlayerLayout.horizontal;
+    final speed = ref.read(settingsStateProvider).playbackSpeed;
+    final timerActive = ref.read(sleepTimerProvider).active;
+    final items = <(_PlayerOption, IconData, String, String?)>[
+      (
+        _PlayerOption.layout,
+        Icons.view_sidebar_outlined,
+        '播放页样式',
+        layout.label,
+      ),
+      (_PlayerOption.volume, Icons.volume_up_outlined, '音量', null),
+      (_PlayerOption.speed, Icons.speed_rounded, '倍速', '$speed×'),
+      (
+        _PlayerOption.timer,
+        Icons.bedtime_outlined,
+        '睡眠定时',
+        timerActive ? '已开启' : '未开启',
+      ),
+      if (song != null) ...[
+        (_PlayerOption.info, Icons.info_outline_rounded, '歌曲信息', null),
+        (_PlayerOption.copy, Icons.copy_rounded, '复制歌名', null),
+      ],
+    ];
+    final option = await showPlayerSheet<_PlayerOption>(
+      context: context,
+      builder: (sheetContext) {
+        final colors = Theme.of(sheetContext).colorScheme;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PlayerSheetTitle('播放选项'),
+              for (final (option, icon, label, detail) in items) ...[
+                if (option == _PlayerOption.info)
+                  Divider(
+                    indent: 16,
+                    endIndent: 16,
+                    color: colors.outlineVariant,
+                  ),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  minTileHeight: 46,
+                  minLeadingWidth: 22,
+                  horizontalTitleGap: 12,
+                  leading: Icon(icon, size: 21, color: colors.onSurfaceVariant),
+                  title: Row(
+                    children: [
+                      Expanded(flex: 3, child: Text(label)),
+                      if (detail != null)
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            detail,
+                            textAlign: TextAlign.end,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  titleTextStyle: TextStyle(
+                    fontSize: 15,
+                    color: colors.onSurface,
+                  ),
+                  trailing: SizedBox(
+                    width: 16,
+                    child:
+                        option == _PlayerOption.copy
+                            ? null
+                            : Icon(
+                              Icons.chevron_right_rounded,
+                              size: 16,
+                              color: colors.outline,
+                            ),
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, option),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+    if (mounted && option != null) _openOption(option, song);
+  }
+
+  Future<void> _chooseLayout() async {
+    final current =
+        ref.read(_playerLayoutProvider).valueOrNull ?? _PlayerLayout.horizontal;
+    final selected = await showPlayerSheet<_PlayerLayout>(
+      context: context,
+      builder:
+          (sheetContext) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const PlayerSheetTitle('播放页样式'),
+              for (final layout in _PlayerLayout.values)
+                ListTile(
+                  leading: Icon(
+                    layout == _PlayerLayout.vinyl
+                        ? Icons.album_outlined
+                        : Icons.view_sidebar_outlined,
+                  ),
+                  title: Text(layout.label),
+                  selected: layout == current,
+                  trailing:
+                      layout == current
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                  onTap: () => Navigator.pop(sheetContext, layout),
+                ),
+            ],
+          ),
+    );
+    if (!mounted || selected == null || selected == current) return;
+    await ref
+        .read(storageServiceProvider)
+        .setJson(_layoutStorageKey, selected.name);
+    if (mounted) ref.invalidate(_playerLayoutProvider);
+  }
+
   void _openOption(_PlayerOption option, Song? song) {
     final controller = ref.read(playerControllerProvider.notifier);
     final settings = ref.read(settingsStateProvider);
     final notifier = ref.read(settingsStateProvider.notifier);
     switch (option) {
+      case _PlayerOption.layout:
+        _chooseLayout();
       case _PlayerOption.quality:
         showQualityPicker(
           context,
@@ -385,12 +545,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           controller: controller,
           settingsNotifier: notifier,
         );
+      case _PlayerOption.volume:
+        showVolumeSheet(
+          context,
+          settings: settings,
+          settingsNotifier: notifier,
+        );
       case _PlayerOption.timer:
         final timer = ref.read(sleepTimerProvider.notifier);
         timer.onExpired = () => controller.fadeOutAndPause();
         showSleepTimerSheet(context, ref.read(sleepTimerProvider), timer);
       case _PlayerOption.info:
         showSongInfo(context, song);
+      case _PlayerOption.copy:
+        if (song != null) _copySong(song);
     }
   }
 
@@ -452,8 +620,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     String? lyric,
     String quality,
     bool isPreview,
-    bool favorite,
-  ) {
+    bool favorite, {
+    required bool vinyl,
+  }) {
     final badge =
         quality.isEmpty
             ? '音质'
@@ -479,6 +648,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 ),
               ),
             ),
+            if (vinyl && song != null)
+              _buildQualityBadge(song, isPreview ? '$badge 试听' : badge),
             IconButton(
               tooltip: favorite ? '取消收藏' : '收藏',
               color: favorite ? _pink : _muted,
@@ -501,7 +672,14 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             ),
           ],
         ),
-        if (song != null) ...[
+        if (song != null && vinyl)
+          Text(
+            song.artist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _muted, fontSize: 14),
+          ),
+        if (song != null && !vinyl) ...[
           Row(
             children: [
               Flexible(
@@ -523,7 +701,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           ),
           if (song.source != 'local')
             TextButton.icon(
-              onPressed: () => showAddToPlaylistSheet(context, song: song),
+              onPressed:
+                  () => showAddToPlaylistSheet(
+                    context,
+                    song: song,
+                    fromPlayer: true,
+                  ),
               icon: const Icon(Icons.add_rounded, size: 15),
               label: const Text(
                 '歌单',
@@ -550,7 +733,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               padding: const EdgeInsets.only(top: 3),
               child: Text(
                 lyric,
-                maxLines: 2,
+                maxLines: vinyl ? 1 : 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: _muted,
@@ -590,24 +773,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
-  Widget _buildShortcuts(Song? song) {
+  Widget _buildShortcuts(Song? song, {required bool vinyl}) {
     final eqPreset = ref.watch(
       settingsStateProvider.select((state) => state.eqPreset),
-    );
-    final timer = ref.watch(sleepTimerProvider.select((state) => state.active));
-    final repeatOne = ref.watch(
-      queueStateProvider.select((state) => state.playMode == PlayMode.single),
     );
     return Row(
       children: [
         _Shortcut(
-          icon: Icons.repeat_one_rounded,
-          label: '单曲循环',
-          active: repeatOne,
-          onTap:
-              () => ref
-                  .read(queueStateProvider.notifier)
-                  .setPlayMode(repeatOne ? PlayMode.list : PlayMode.single),
+          icon: Icons.high_quality_outlined,
+          label: '音质',
+          onTap: () => _openOption(_PlayerOption.quality, song),
         ),
         _Shortcut(
           icon: Icons.speaker_outlined,
@@ -623,21 +798,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 settingsNotifier: ref.read(settingsStateProvider.notifier),
               ),
         ),
+        if (vinyl)
+          _Shortcut(
+            icon: Icons.playlist_add_rounded,
+            label: '加到歌单',
+            onTap:
+                song == null || song.source == 'local'
+                    ? null
+                    : () => showAddToPlaylistSheet(
+                      context,
+                      song: song,
+                      fromPlayer: true,
+                    ),
+          ),
         _Shortcut(
-          icon: Icons.info_outline_rounded,
-          label: '歌曲信息',
-          onTap: song == null ? null : () => showSongInfo(context, song),
-        ),
-        _Shortcut(
-          icon: Icons.copy_rounded,
-          label: '复制歌名',
-          onTap: song == null ? null : () => _copySong(song),
-        ),
-        _Shortcut(
-          icon: Icons.bedtime_outlined,
-          label: '定时',
-          active: timer,
-          onTap: () => _openOption(_PlayerOption.timer, song),
+          icon: Icons.more_horiz_rounded,
+          label: '更多',
+          onTap: () => _showMore(song),
         ),
       ],
     );
@@ -648,9 +825,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ClipboardData(text: '${song.name} · ${song.artist}'),
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('已复制歌曲信息')));
+    showPlaybackFeedback(context, '已复制歌曲信息', fromPlayer: true);
   }
 }
 
@@ -764,7 +939,11 @@ class _TransportControls extends ConsumerWidget {
     final hasSong = ref.watch(
       playerControllerProvider.select((state) => state.currentSong != null),
     );
-    final shuffle = queue.playMode == PlayMode.random;
+    final (modeLabel, modeIcon) = switch (queue.playMode) {
+      PlayMode.list => ('列表循环', Icons.repeat_rounded),
+      PlayMode.single => ('单曲循环', Icons.repeat_one_rounded),
+      PlayMode.random => ('随机播放', Icons.shuffle_rounded),
+    };
     final canSkip = queue.songs.isNotEmpty;
 
     void skip({required bool forward}) {
@@ -782,13 +961,13 @@ class _TransportControls extends ConsumerWidget {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         IconButton(
-          tooltip: shuffle ? '关闭随机播放' : '随机播放',
-          onPressed:
-              () => notifier.setPlayMode(
-                shuffle ? PlayMode.list : PlayMode.random,
-              ),
-          color: shuffle ? _pink : _muted,
-          icon: const Icon(Icons.shuffle_rounded, size: 24),
+          tooltip: modeLabel,
+          onPressed: () {
+            HapticFeedback.selectionClick();
+            notifier.cyclePlayMode();
+          },
+          color: queue.playMode == PlayMode.list ? _muted : _pink,
+          icon: Icon(modeIcon, size: 24),
         ),
         IconButton(
           tooltip: '上一首',

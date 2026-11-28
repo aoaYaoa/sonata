@@ -3,18 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:palette_generator/palette_generator.dart';
 import 'image_headers.dart' show proxyImageUrl;
 
+const artworkCacheWidth = 640;
+
 class ThemeState {
   final Color seedColor;
   final String? artworkUrl;
 
   const ThemeState({required this.seedColor, required this.artworkUrl});
-
-  ThemeState copyWith({Color? seedColor, String? artworkUrl}) {
-    return ThemeState(
-      seedColor: seedColor ?? this.seedColor,
-      artworkUrl: artworkUrl ?? this.artworkUrl,
-    );
-  }
 
   static ThemeState initial() {
     return const ThemeState(seedColor: Color(0xFF222222), artworkUrl: null);
@@ -24,29 +19,44 @@ class ThemeState {
 class ThemeController extends StateNotifier<ThemeState> {
   ThemeController() : super(ThemeState.initial());
 
-  Future<void> updateFromArtwork(String? url) async {
-    if (url == null || url.isEmpty || url == state.artworkUrl) return;
-    // 先立即更新封面 URL，让 UI 马上开始渲染图片，不等调色板
-    state = state.copyWith(artworkUrl: url);
-    // 后台异步提取调色板，完成后再更新主题色
-    _extractPaletteAsync(url);
-  }
+  String? _requestedArtworkUrl;
 
-  void _extractPaletteAsync(String url) {
-    PaletteGenerator.fromImageProvider(
-          NetworkImage(proxyImageUrl(url)),
-          maximumColorCount: 12,
-        )
-        .then((palette) {
-          // 如果 URL 已经切换到下一首歌，放弃旧结果
-          if (state.artworkUrl != url) return;
-          final color =
-              palette.dominantColor?.color ??
-              palette.vibrantColor?.color ??
-              state.seedColor;
-          state = state.copyWith(seedColor: color);
-        })
-        .catchError((_) {});
+  Future<void> updateFromArtwork(String? url) async {
+    if (url == null || url.isEmpty) return;
+    final artworkUrl = proxyImageUrl(url);
+    if (artworkUrl == _requestedArtworkUrl) return;
+    if (artworkUrl == state.artworkUrl) {
+      _requestedArtworkUrl = null;
+      return;
+    }
+    _requestedArtworkUrl = artworkUrl;
+
+    try {
+      final palette = await PaletteGenerator.fromImageProvider(
+        ResizeImage(NetworkImage(artworkUrl), width: artworkCacheWidth),
+        maximumColorCount: 12,
+        filters: const [],
+      );
+      if (!mounted || _requestedArtworkUrl != artworkUrl) return;
+      final dominant = palette.dominantColor;
+      if (dominant == null) return;
+      final accent =
+          palette.paletteColors.where((swatch) {
+            final hsl = HSLColor.fromColor(swatch.color);
+            return swatch.population >= dominant.population * .08 &&
+                hsl.saturation >= .22 &&
+                hsl.lightness >= .10 &&
+                hsl.lightness <= .90;
+          }).firstOrNull;
+      state = ThemeState(
+        seedColor: (accent ?? dominant).color,
+        artworkUrl: artworkUrl,
+      );
+    } catch (_) {
+      return;
+    } finally {
+      if (_requestedArtworkUrl == artworkUrl) _requestedArtworkUrl = null;
+    }
   }
 }
 

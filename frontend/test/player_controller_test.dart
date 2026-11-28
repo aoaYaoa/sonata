@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solara_flutter/domain/models/song.dart';
 import 'package:solara_flutter/domain/state/queue_state.dart';
 import 'package:solara_flutter/domain/models/stream_info.dart';
@@ -155,8 +156,10 @@ class SlowSourceEngine extends FakeEngine {
 }
 
 class FakeThemeController extends ThemeController {
+  String? requestedArtwork;
+
   @override
-  Future<void> updateFromArtwork(String? url) async {}
+  Future<void> updateFromArtwork(String? url) async => requestedArtwork = url;
 }
 
 void main() {
@@ -192,15 +195,39 @@ void main() {
     expect(controller.state.lyrics.isNotEmpty, true);
   });
 
-  Song songOf(String id) => Song(
+  Song songOf(String id, {bool hasCover = true}) => Song(
     id: id,
     name: 'Song $id',
     artist: 'Artist',
     album: 'Album',
-    picId: 'pic$id',
+    picId: hasCover ? 'pic$id' : '',
     urlId: 'url$id',
     lyricId: 'lyric$id',
     source: 'netease',
+  );
+
+  test(
+    'restored artwork requests a palette and clears on a coverless song',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final theme = FakeThemeController();
+      final controller = PlayerController(
+        repository: FakeRepo(),
+        engine: FakeEngine(),
+        themeController: theme,
+        persistence: PersistentStateService(storage: StorageService()),
+      );
+      addTearDown(controller.dispose);
+      addTearDown(theme.dispose);
+
+      await controller.restoreLastSong(songOf('with-cover'));
+      expect(controller.state.artworkUrl, isNotEmpty);
+      expect(theme.requestedArtwork, controller.state.artworkUrl);
+
+      final withoutCover = songOf('without-cover', hasCover: false);
+      await controller.playSong(withoutCover, quality: '320');
+      expect(controller.state.artworkUrl, isNull);
+    },
   );
 
   test('playSong 预取后面两首，切过去不再取流', () async {

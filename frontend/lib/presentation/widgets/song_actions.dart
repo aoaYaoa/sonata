@@ -8,6 +8,7 @@ import '../../domain/state/queue_state.dart';
 import '../../domain/state/settings_state.dart';
 import '../../services/player_controller.dart';
 import '../now_playing/mv_player_screen.dart';
+import '../now_playing/now_playing_theme.dart';
 import '../now_playing/open_now_playing.dart';
 import '../playlist/add_to_playlist_sheet.dart';
 
@@ -35,124 +36,118 @@ Future<void> showSongActions(
       .favorites
       .any((s) => s.id == song.id && s.source == song.source);
 
-  return showModalBottomSheet<void>(
-    context: context,
-    builder:
-        (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      ctx,
-                    ).colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                _SongHeader(song: song),
-                const SizedBox(height: 6),
-                _Action(
-                  icon: Icons.play_arrow_rounded,
-                  label: '立即播放',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    // 单曲播放也要进队列，否则播完这一首队列里没有它，
-                    // 「下一首」会跳到一首风马牛不相及的歌。
-                    ref.read(queueStateProvider.notifier).addSong(song);
-                    ref
-                        .read(playerControllerProvider.notifier)
-                        .playSong(
-                          song,
-                          quality:
-                              ref.read(settingsStateProvider).playbackQuality,
-                        );
-                    openNowPlaying(context);
-                  },
-                ),
-                _Action(
-                  icon:
-                      isFav
-                          ? Icons.favorite_rounded
-                          : Icons.favorite_border_rounded,
-                  label: isFav ? '取消收藏' : '收藏',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ref
-                        .read(favoritesStateProvider.notifier)
-                        .toggleFavorite(song);
-                  },
-                ),
-                _Action(
-                  icon: Icons.playlist_play_rounded,
-                  label: '下一首播放',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ref.read(queueStateProvider.notifier).insertNext(song);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('下一首播放：${song.name}')),
-                    );
-                  },
-                ),
-                _Action(
-                  icon: Icons.queue_music_rounded,
-                  label: '加入队列',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ref.read(queueStateProvider.notifier).addSong(song);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('已加入队列：${song.name}')),
-                    );
-                  },
-                ),
-                if (song.source != 'local')
-                  _Action(
-                    icon: Icons.playlist_add_rounded,
-                    label: '添加到歌单',
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      showAddToPlaylistSheet(context, song: song);
-                    },
-                  ),
-                if ((song.mvId ?? '').isNotEmpty)
-                  _Action(
-                    icon: Icons.video_library_outlined,
-                    label: '播放 MV',
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder:
-                              (_) => MvPlayerScreen(
-                                mvId: song.mvId!,
-                                source: song.source,
-                                songName: song.name,
-                                artist: song.artist,
-                              ),
-                        ),
-                      );
-                    },
-                  ),
-                if (onRemove != null)
-                  _Action(
-                    icon: Icons.remove_circle_outline_rounded,
-                    label: removeLabel ?? '从列表移除',
-                    danger: true,
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      onRemove();
-                    },
-                  ),
-              ],
+  Widget buildSheet(BuildContext ctx) => SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 36,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: Theme.of(
+                ctx,
+              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-        ),
+          _SongHeader(song: song),
+          const SizedBox(height: 6),
+          _Action(
+            icon: Icons.play_arrow_rounded,
+            label: '立即播放',
+            onTap: () {
+              Navigator.pop(ctx);
+              // 单曲播放也要进队列，否则播完这一首队列里没有它，
+              // 「下一首」会跳到一首风马牛不相及的歌。
+              ref.read(queueStateProvider.notifier).addSong(song);
+              ref
+                  .read(playerControllerProvider.notifier)
+                  .playSong(
+                    song,
+                    quality: ref.read(settingsStateProvider).playbackQuality,
+                  );
+              openNowPlaying(context);
+            },
+          ),
+          _Action(
+            icon:
+                isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            label: isFav ? '取消收藏' : '收藏',
+            onTap: () {
+              Navigator.pop(ctx);
+              ref.read(favoritesStateProvider.notifier).toggleFavorite(song);
+            },
+          ),
+          _Action(
+            icon: Icons.playlist_play_rounded,
+            label: '下一首播放',
+            onTap: () {
+              Navigator.pop(ctx);
+              ref.read(queueStateProvider.notifier).insertNext(song);
+              showPlaybackFeedback(context, '下一首播放：${song.name}');
+            },
+          ),
+          _Action(
+            icon: Icons.queue_music_rounded,
+            label: '加入队列',
+            onTap: () {
+              Navigator.pop(ctx);
+              ref.read(queueStateProvider.notifier).addSong(song);
+              showPlaybackFeedback(context, '已加入队列：${song.name}');
+            },
+          ),
+          if (song.source != 'local')
+            _Action(
+              icon: Icons.playlist_add_rounded,
+              label: '添加到歌单',
+              onTap: () {
+                Navigator.pop(ctx);
+                showAddToPlaylistSheet(context, song: song);
+              },
+            ),
+          if ((song.mvId ?? '').isNotEmpty)
+            _Action(
+              icon: Icons.video_library_outlined,
+              label: '播放 MV',
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder:
+                        (_) => MvPlayerScreen(
+                          mvId: song.mvId!,
+                          source: song.source,
+                          songName: song.name,
+                          artist: song.artist,
+                        ),
+                  ),
+                );
+              },
+            ),
+          if (onRemove != null)
+            _Action(
+              icon: Icons.remove_circle_outline_rounded,
+              label: removeLabel ?? '从列表移除',
+              danger: true,
+              onTap: () {
+                Navigator.pop(ctx);
+                onRemove();
+              },
+            ),
+        ],
+      ),
+    ),
   );
+  if (PlayerPopupTheme.appliesTo(context)) {
+    return showPlayerPopup<void>(
+      context,
+      (context) => SingleChildScrollView(child: buildSheet(context)),
+    );
+  }
+  return showModalBottomSheet<void>(context: context, builder: buildSheet);
 }
 
 class _SongHeader extends StatelessWidget {

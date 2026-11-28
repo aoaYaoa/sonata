@@ -344,13 +344,11 @@ class PlayerController extends StateNotifier<PlayerState> {
       );
       immediateArtworkUrl = proxyUri;
     }
-    immediateArtworkUrl ??= previousArtworkUrl;
-
     // 更新锁屏/通知栏信息
     nowPlayingHandler?.setNowPlaying(
       title: song.name,
       artist: song.artist,
-      artworkUrl: immediateArtworkUrl,
+      artworkUrl: immediateArtworkUrl ?? previousArtworkUrl,
     );
 
     try {
@@ -416,6 +414,8 @@ class PlayerController extends StateNotifier<PlayerState> {
         actualQuality: actualQuality,
         actualBitrate: actualBitrate,
         isPreview: isPreview,
+        artworkUrl: immediateArtworkUrl,
+        clearArtworkUrl: immediateArtworkUrl == null,
       );
 
       // 立即更新锁屏/灵动岛，使用已知封面和 duration
@@ -465,17 +465,17 @@ class PlayerController extends StateNotifier<PlayerState> {
             }
           }
           final artworkUrl = realArtworkUrl ?? immediateArtworkUrl ?? '';
-          if (artworkUrl.isNotEmpty && state.currentSong?.id == song.id) {
-            await themeController.updateFromArtwork(artworkUrl);
-            if (state.currentSong?.id == song.id) {
-              state = state.copyWith(artworkUrl: artworkUrl);
-              nowPlayingHandler?.setNowPlaying(
-                title: song.name,
-                artist: song.artist,
-                artworkUrl: artworkUrl,
-                duration: engine.duration,
-              );
-            }
+          if (artworkUrl.isNotEmpty &&
+              state.currentSong?.id == song.id &&
+              state.currentSong?.source == song.source) {
+            unawaited(themeController.updateFromArtwork(artworkUrl));
+            state = state.copyWith(artworkUrl: artworkUrl);
+            nowPlayingHandler?.setNowPlaying(
+              title: song.name,
+              artist: song.artist,
+              artworkUrl: artworkUrl,
+              duration: engine.duration,
+            );
           }
         } catch (e) {
           DebugLogBus.add('[PlayerController] 封面/主题加载失败: $e');
@@ -737,6 +737,7 @@ class PlayerController extends StateNotifier<PlayerState> {
       artworkUrl: artworkUrl,
       error: null,
     );
+    unawaited(themeController.updateFromArtwork(artworkUrl));
     nowPlayingHandler?.setNowPlaying(
       title: song.name,
       artist: song.artist,

@@ -6,6 +6,7 @@ import '../../domain/state/playlist_state.dart';
 import '../../domain/state/queue_state.dart';
 import '../../domain/state/settings_state.dart';
 import '../../services/player_controller.dart';
+import '../now_playing/now_playing_theme.dart';
 import '../now_playing/open_now_playing.dart';
 import '../widgets/cover_collage.dart';
 import '../widgets/cover_image.dart';
@@ -21,56 +22,59 @@ Future<void> showCreatePlaylistDialog(
 }) {
   final nameController = TextEditingController(text: editing?.name);
   final descController = TextEditingController(text: editing?.description);
+  final fromPlayer = PlayerPopupTheme.appliesTo(context);
   return showDialog<void>(
     context: context,
-    builder:
-        (ctx) => AlertDialog(
-          title: Text(editing == null ? '新建歌单' : '编辑歌单'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: '名称',
-                  hintText: '例如：深夜通勤',
-                ),
+    builder: (ctx) {
+      final dialog = AlertDialog(
+        title: Text(editing == null ? '新建歌单' : '编辑歌单'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '名称',
+                hintText: '例如：深夜通勤',
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descController,
-                decoration: const InputDecoration(labelText: '描述（可选）'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
             ),
-            FilledButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                if (name.isEmpty) return;
-                final notifier = ref.read(playlistStateProvider.notifier);
-                if (editing == null) {
-                  notifier.createPlaylist(
-                    name: name,
-                    description:
-                        descController.text.trim().isEmpty
-                            ? null
-                            : descController.text.trim(),
-                  );
-                } else {
-                  notifier.renamePlaylist(editing.id, name);
-                }
-                Navigator.pop(ctx);
-              },
-              child: Text(editing == null ? '创建' : '保存'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descController,
+              decoration: const InputDecoration(labelText: '描述（可选）'),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = nameController.text.trim();
+              if (name.isEmpty) return;
+              final notifier = ref.read(playlistStateProvider.notifier);
+              if (editing == null) {
+                notifier.createPlaylist(
+                  name: name,
+                  description:
+                      descController.text.trim().isEmpty
+                          ? null
+                          : descController.text.trim(),
+                );
+              } else {
+                notifier.renamePlaylist(editing.id, name);
+              }
+              Navigator.pop(ctx);
+            },
+            child: Text(editing == null ? '创建' : '保存'),
+          ),
+        ],
+      );
+      return fromPlayer ? PlayerPopupTheme(child: dialog) : dialog;
+    },
   );
 }
 
