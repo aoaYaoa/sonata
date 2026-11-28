@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../app/theme.dart';
 import '../../domain/models/music_source.dart';
@@ -863,19 +864,34 @@ class _StorageSection extends StatelessWidget {
 }
 
 // ── 关于 ────────────────────────────────────────────────────
-class _AboutCard extends StatelessWidget {
+final _packageInfoProvider = FutureProvider<PackageInfo>(
+  (ref) => PackageInfo.fromPlatform(),
+);
+
+class _AboutCard extends ConsumerWidget {
   const _AboutCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final version = ref
+        .watch(_packageInfoProvider)
+        .when(
+          data:
+              (info) =>
+                  info.buildNumber.isEmpty
+                      ? '版本 ${info.version}'
+                      : '版本 ${info.version} · 构建 ${info.buildNumber}',
+          error: (_, _) => '无法读取版本信息',
+          loading: () => null,
+        );
     return _SettingsCard(
       children: [
         _SettingsTile(
           icon: Icons.info_outline_rounded,
           iconColor: const Color(0xFF6C7BFF),
           title: 'Sonata',
-          subtitle: '版本 ${AppConfig.version} · 构建 ${AppConfig.buildNumber}',
+          subtitle: version,
         ),
         const _Divider(),
         _SettingsTile(

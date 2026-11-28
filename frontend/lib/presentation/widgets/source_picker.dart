@@ -18,8 +18,8 @@ Future<void> showSourceSheet(
   BuildContext context, {
   required String current,
   required ValueChanged<String> onSelected,
-}) {
-  return showModalBottomSheet<void>(
+}) async {
+  final selection = await showModalBottomSheet<String>(
     context: context,
     builder:
         (ctx) => SafeArea(
@@ -66,7 +66,7 @@ Future<void> showSourceSheet(
                       borderRadius: SolaraRadius.tileRadius,
                       child: InkWell(
                         borderRadius: SolaraRadius.tileRadius,
-                        onTap: () => onSelected(id),
+                        onTap: () => Navigator.of(ctx).pop(id),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
@@ -107,6 +107,9 @@ Future<void> showSourceSheet(
           ),
         ),
   );
+  if (selection != null && context.mounted) {
+    onSelected(selection);
+  }
 }
 
 class SourcePill extends StatelessWidget {

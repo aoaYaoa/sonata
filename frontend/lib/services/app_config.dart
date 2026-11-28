@@ -3,11 +3,6 @@ import '../../domain/models/music_source.dart';
 class AppConfig {
   static const String baseUrl = 'https://solara.uonoe.com';
 
-  /// 与 pubspec.yaml 的 version 保持一致。不引 package_info_plus：
-  /// 只为了在设置页显示一行版本号而多一个原生插件不值得。
-  static const String version = '1.0.0';
-  static const String buildNumber = '1';
-
   /// 可搜索的音源。
   ///
   /// 顺序与「音源选择」面板一致，定义在 [MusicSource] 里——设置页此前
