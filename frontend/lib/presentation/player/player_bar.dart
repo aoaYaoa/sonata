@@ -13,7 +13,7 @@ import '../now_playing/open_now_playing.dart';
 ///
 /// 视觉目标：像一张「悬浮的小唱片」，而不是一条工具栏。
 ///  - 毛玻璃底 + 顶部一条极细进度线，和下面的导航胶囊连成一体；
-///  - 封面 44pt 圆角 12，标题一行、歌手一行，右侧只留三个控制键；
+///  - 封面 44pt，标题一行、歌手一行，右侧只留三个控制键；
 ///  - 播放键用实心强调色，是全屏唯一的实心圆按钮。
 class PlayerBar extends ConsumerStatefulWidget {
   const PlayerBar({super.key});
@@ -24,7 +24,7 @@ class PlayerBar extends ConsumerStatefulWidget {
 
 class _PlayerBarState extends ConsumerState<PlayerBar>
     with SingleTickerProviderStateMixin {
-  late AnimationController _playPauseController;
+  late final AnimationController _artworkRotation;
 
   /// 拖动进度时的临时比例，null 表示没在拖（用真实播放进度）。
   double? _dragValue;
@@ -35,15 +35,15 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
   @override
   void initState() {
     super.initState();
-    _playPauseController = AnimationController(
+    _artworkRotation = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 200),
+      duration: const Duration(seconds: 20),
     );
   }
 
   @override
   void dispose() {
-    _playPauseController.dispose();
+    _artworkRotation.dispose();
     super.dispose();
   }
 
@@ -56,10 +56,13 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    if (state.isPlaying) {
-      _playPauseController.forward();
-    } else {
-      _playPauseController.reverse();
+    final hasSong = state.currentSong != null;
+    final shouldRotate =
+        hasSong && state.isPlaying && !MediaQuery.disableAnimationsOf(context);
+    if (shouldRotate && !_artworkRotation.isAnimating) {
+      _artworkRotation.repeat();
+    } else if (!shouldRotate && _artworkRotation.isAnimating) {
+      _artworkRotation.stop();
     }
 
     final position = state.position;
@@ -72,7 +75,30 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
             )
             : 0.0;
 
-    final hasSong = state.currentSong != null;
+    Widget skipButton({required bool forward}) {
+      final skip = forward ? controller.skipNext : controller.skipPrevious;
+      return IconButton(
+        tooltip: forward ? '下一首' : '上一首',
+        onPressed:
+            queueState.songs.isEmpty
+                ? null
+                : () => skip(
+                  queue: queueState.songs,
+                  currentIndex: queueState.currentIndex,
+                  playMode: queueState.playMode,
+                  quality: settings.playbackQuality,
+                ),
+        icon: Icon(
+          forward ? Icons.skip_next_rounded : Icons.skip_previous_rounded,
+        ),
+        iconSize: 26,
+        splashRadius: 20,
+        color: scheme.onSurface,
+        disabledColor: scheme.onSurface.withValues(alpha: 0.25),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      );
+    }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -172,9 +198,13 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                     padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
                     child: Row(
                       children: [
-                        _ArtworkThumbnail(
-                          artworkUrl: state.artworkUrl,
-                          size: 44,
+                        RotationTransition(
+                          turns: _artworkRotation,
+                          child: RepaintBoundary(
+                            child: _ArtworkThumbnail(
+                              artworkUrl: state.artworkUrl,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 11),
                         Expanded(
@@ -214,29 +244,7 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed:
-                              queueState.songs.isEmpty
-                                  ? null
-                                  : () => controller.skipNext(
-                                    queue: queueState.songs,
-                                    currentIndex: queueState.currentIndex,
-                                    playMode: queueState.playMode,
-                                    quality: settings.playbackQuality,
-                                  ),
-                          icon: const Icon(Icons.skip_next_rounded),
-                          iconSize: 26,
-                          splashRadius: 20,
-                          color: scheme.onSurface,
-                          disabledColor: scheme.onSurface.withValues(
-                            alpha: 0.25,
-                          ),
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 40,
-                            minHeight: 40,
-                          ),
-                        ),
+                        skipButton(forward: false),
                         const SizedBox(width: 4),
                         _PlayPauseButton(
                           isPlaying: state.isPlaying,
@@ -246,6 +254,8 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
                             controller.toggle();
                           },
                         ),
+                        const SizedBox(width: 4),
+                        skipButton(forward: true),
                         const SizedBox(width: 2),
                       ],
                     ),
@@ -262,21 +272,17 @@ class _PlayerBarState extends ConsumerState<PlayerBar>
 
 class _ArtworkThumbnail extends StatelessWidget {
   final String? artworkUrl;
-  final double size;
-  const _ArtworkThumbnail({this.artworkUrl, this.size = 44});
+  const _ArtworkThumbnail({this.artworkUrl});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(12);
+    const size = 44.0;
 
     final placeholder = Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: radius,
-      ),
+      color: scheme.surfaceContainerHighest,
       child: Icon(
         Icons.graphic_eq_rounded,
         size: size * 0.44,
@@ -284,16 +290,15 @@ class _ArtworkThumbnail extends StatelessWidget {
       ),
     );
 
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 360),
-      child:
-          (artworkUrl ?? '').isEmpty
-              ? placeholder
-              : ClipRRect(
-                key: ValueKey(artworkUrl),
-                borderRadius: radius,
-                child: Image.network(
+    return ClipOval(
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 360),
+        child:
+            (artworkUrl ?? '').isEmpty
+                ? placeholder
+                : Image.network(
                   sizedCoverUrl(artworkUrl!, size: 160),
+                  key: ValueKey(artworkUrl),
                   width: size,
                   height: size,
                   fit: BoxFit.cover,
@@ -301,7 +306,7 @@ class _ArtworkThumbnail extends StatelessWidget {
                   gaplessPlayback: true,
                   errorBuilder: (_, __, ___) => placeholder,
                 ),
-              ),
+      ),
     );
   }
 }
@@ -333,8 +338,8 @@ class _PlayPauseButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: enabled ? onPressed : null,
         child: SizedBox(
-          width: 42,
-          height: 42,
+          width: 44,
+          height: 44,
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
             transitionBuilder:

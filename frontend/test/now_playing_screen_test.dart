@@ -11,8 +11,11 @@ import 'package:solara_flutter/domain/state/player_state.dart';
 import 'package:solara_flutter/domain/state/queue_state.dart';
 import 'package:solara_flutter/presentation/now_playing/now_playing_artwork.dart';
 import 'package:solara_flutter/presentation/now_playing/now_playing_screen.dart';
+import 'package:solara_flutter/presentation/player/player_bar.dart';
 import 'package:solara_flutter/presentation/queue/queue_panel.dart';
+import 'package:solara_flutter/presentation/widgets/playing_indicator.dart';
 import 'package:solara_flutter/presentation/widgets/song_artwork.dart';
+import 'package:solara_flutter/presentation/widgets/song_row.dart';
 import 'package:solara_flutter/services/persistent_state_service.dart';
 import 'package:solara_flutter/services/player_controller.dart';
 import 'package:solara_flutter/services/providers.dart';
@@ -57,9 +60,14 @@ class _TestPlayer extends StateNotifier<PlayerState>
 
   Duration? lastSeek;
   Song? requestedSong;
+  bool skippedPrevious = false;
 
   void setArtwork(String? url) {
     state = state.copyWith(artworkUrl: url, clearArtworkUrl: url == null);
+  }
+
+  void setPlayback(Song song, {required bool isPlaying}) {
+    state = state.copyWith(currentSong: song, isPlaying: isPlaying);
   }
 
   @override
@@ -67,6 +75,16 @@ class _TestPlayer extends StateNotifier<PlayerState>
 
   @override
   Future<void> seekTo(Duration position) async => lastSeek = position;
+
+  @override
+  Future<void> skipPrevious({
+    required List<Song> queue,
+    required int currentIndex,
+    required PlayMode playMode,
+    required String quality,
+  }) async {
+    skippedPrevious = true;
+  }
 
   @override
   Future<void> playSong(
@@ -94,6 +112,8 @@ Future<_TestPlayer> _openPlayer(
   double bottomInset = 0,
   Map<String, Object> preferences = const {},
   _TestArtworkTheme? artworkTheme,
+  Widget home = const NowPlayingScreen(),
+  bool disableAnimations = false,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -121,10 +141,11 @@ Future<_TestPlayer> _openPlayer(
                 textScaler: TextScaler.linear(textScale),
                 padding: EdgeInsets.only(bottom: bottomInset),
                 viewPadding: EdgeInsets.only(bottom: bottomInset),
+                disableAnimations: disableAnimations,
               ),
               child: child!,
             ),
-        home: const NowPlayingScreen(),
+        home: home,
       ),
     ),
   );
@@ -133,6 +154,82 @@ Future<_TestPlayer> _openPlayer(
 }
 
 void main() {
+  const miniPlayer = Scaffold(
+    body: Align(alignment: Alignment.bottomCenter, child: PlayerBar()),
+  );
+
+  testWidgets('the compact player has previous, play and next in order', (
+    tester,
+  ) async {
+    final player = await _openPlayer(
+      tester,
+      const Size(320, 568),
+      textScale: 2,
+      home: miniPlayer,
+    );
+    final previous = find.byIcon(Icons.skip_previous_rounded);
+    final play = find.byIcon(Icons.play_arrow_rounded);
+    final next = find.byIcon(Icons.skip_next_rounded);
+
+    expect(previous.hitTestable(), findsOneWidget);
+    expect(tester.getCenter(previous).dx, lessThan(tester.getCenter(play).dx));
+    expect(tester.getCenter(play).dx, lessThan(tester.getCenter(next).dx));
+    await tester.tap(previous);
+    expect(player.skippedPrevious, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the compact player artwork rotates only during playback', (
+    tester,
+  ) async {
+    final player = await _openPlayer(
+      tester,
+      const Size(390, 844),
+      home: miniPlayer,
+    );
+    final artwork = find.widgetWithIcon(
+      RotationTransition,
+      Icons.graphic_eq_rounded,
+    );
+    double angle() => tester.widget<RotationTransition>(artwork).turns.value;
+
+    expect(artwork, findsOneWidget);
+    player.setPlayback(_currentSong, isPlaying: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final playing = angle();
+    expect(playing, greaterThan(0));
+
+    player.setPlayback(_currentSong, isPlaying: false);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(angle(), playing);
+
+    player.setPlayback(_currentSong, isPlaying: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(angle(), greaterThan(playing));
+  });
+
+  testWidgets('the compact player artwork respects reduced motion', (
+    tester,
+  ) async {
+    final player = await _openPlayer(
+      tester,
+      const Size(390, 844),
+      home: miniPlayer,
+      disableAnimations: true,
+    );
+    player.setPlayback(_currentSong, isPlaying: true);
+    await tester.pumpAndSettle();
+
+    final artwork = find.widgetWithIcon(
+      RotationTransition,
+      Icons.graphic_eq_rounded,
+    );
+    expect(tester.widget<RotationTransition>(artwork).turns.value, 0);
+  });
+
   testWidgets('open playback sheets follow changes to the cover palette', (
     tester,
   ) async {
@@ -409,6 +506,73 @@ void main() {
     expect(find.text(_nextSong.name), findsNothing);
   });
 
+  testWidgets('horizontal spectrum can be toggled from the layout sheet', (
+    tester,
+  ) async {
+    await _openPlayer(tester, const Size(390, 844));
+    final spectrum = find.byKey(const ValueKey('horizontal-audio-spectrum'));
+    expect(spectrum, findsNothing);
+
+    await tester.tap(find.byTooltip('更多播放设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('播放页样式'));
+    await tester.pumpAndSettle();
+
+    final toggle = find.widgetWithText(SwitchListTile, '音乐频谱');
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(await StorageService().getJson<bool>('nowPlayingSpectrum'), isTrue);
+
+    Navigator.of(tester.element(toggle)).pop();
+    await tester.pumpAndSettle();
+    expect(spectrum, findsOneWidget);
+    await tester.tap(find.text('歌词'));
+    await tester.pumpAndSettle();
+    expect(spectrum, findsNothing);
+  }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
+
+  testWidgets('the vinyl record spins under the tonearm during playback', (
+    tester,
+  ) async {
+    final player = await _openPlayer(
+      tester,
+      const Size(390, 844),
+      preferences: {'nowPlayingLayout': '"vinyl"'},
+    );
+    final scene = find.byType(NowPlayingVinyl);
+    final record = find.byKey(const ValueKey('vinyl-record'));
+    final tonearm = find.descendant(
+      of: scene,
+      matching: find.byType(AnimatedRotation),
+    );
+    final cover = find.byKey(const ValueKey('vinyl-cover'));
+    double recordTurns() =>
+        tester.widget<RotationTransition>(record).turns.value;
+    double armTarget() => tester.widget<AnimatedRotation>(tonearm).turns;
+
+    expect(record, findsOneWidget);
+    expect(tonearm, findsOneWidget);
+    final parked = armTarget();
+    final coverBounds = tester.getRect(cover);
+    expect(tester.getRect(tonearm).center.dx, greaterThan(coverBounds.right));
+    expect(recordTurns(), 0);
+
+    player.setPlayback(_currentSong, isPlaying: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    final playing = recordTurns();
+    expect(playing, greaterThan(0));
+    expect(armTarget(), isNot(parked));
+    expect(tester.getRect(cover), coverBounds);
+
+    player.setPlayback(_currentSong, isPlaying: false);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(recordTurns(), playing);
+    expect(armTarget(), parked);
+  });
+
   for (final layout in ['horizontal', 'vinyl']) {
     testWidgets('$layout centers both header tabs at large text sizes', (
       tester,
@@ -533,6 +697,45 @@ void main() {
     expect(find.byType(SongArtwork), findsNWidgets(2));
     await tester.tap(find.text(_nextSong.name));
     expect(player.requestedSong, _nextSong);
+  });
+
+  testWidgets('the queue indicator animates on the playing song', (
+    tester,
+  ) async {
+    final player = await _openPlayer(tester, const Size(390, 844));
+    await tester.tap(find.byTooltip('播放列表'));
+    await tester.pumpAndSettle();
+
+    Finder indicatorFor(Song song) => find.descendant(
+      of: find.widgetWithText(SongRow, song.name),
+      matching: find.byType(PlayingIndicator),
+    );
+
+    final current = indicatorFor(_currentSong);
+    final next = indicatorFor(_nextSong);
+    player.setPlayback(_currentSong, isPlaying: true);
+    await tester.pump();
+
+    expect(current, findsOneWidget);
+    expect(next, findsNothing);
+    expect(
+      tester.widget<PlayingIndicator>(current).color,
+      Theme.of(tester.element(current)).colorScheme.primary,
+    );
+    final firstBar =
+        find.descendant(of: current, matching: find.byType(Container)).first;
+    final initialHeight = tester.getSize(firstBar).height;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getSize(firstBar).height, greaterThan(initialHeight));
+
+    player.setPlayback(_nextSong, isPlaying: true);
+    await tester.pump();
+    expect(current, findsNothing);
+    expect(tester.widget<PlayingIndicator>(next).isPlaying, isTrue);
+
+    player.setPlayback(_nextSong, isPlaying: false);
+    await tester.pumpAndSettle();
+    expect(tester.widget<PlayingIndicator>(next).isPlaying, isFalse);
   });
 
   testWidgets('keeps the queue reachable with large text on a compact screen', (

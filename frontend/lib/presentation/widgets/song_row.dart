@@ -22,6 +22,7 @@ class SongRow extends ConsumerWidget {
   final VoidCallback? onTap;
   final Widget? trailing;
   final bool showArtwork;
+  final bool showPlaybackIndicator;
   final bool showFavoriteAction;
   final bool showMore;
   final EdgeInsets padding;
@@ -36,6 +37,7 @@ class SongRow extends ConsumerWidget {
     this.onTap,
     this.trailing,
     this.showArtwork = true,
+    this.showPlaybackIndicator = false,
     this.showFavoriteAction = true,
     this.showMore = false,
     this.padding = const EdgeInsets.symmetric(horizontal: 12),
@@ -164,6 +166,20 @@ class SongRow extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (showPlaybackIndicator && isCurrent)
+                Semantics(
+                  label: isPlaying ? '正在播放' : '当前歌曲',
+                  child: SizedBox(
+                    width: 28,
+                    height: 16,
+                    child: PlayingIndicator(
+                      isPlaying:
+                          isPlaying && !MediaQuery.disableAnimationsOf(context),
+                      color: scheme.primary,
+                      size: 16,
+                    ),
+                  ),
+                ),
               if (trailing != null)
                 trailing!
               else if (showMore)

@@ -119,6 +119,7 @@ class _QueuePanelState extends ConsumerState<QueuePanel> {
       return SongRow(
         song: song,
         showArtwork: widget.showArtwork,
+        showPlaybackIndicator: widget.showArtwork,
         // 队列里的行不显示序号：序号本身会随排序变，写了反而干扰
         // 「拖到第几位」的判断。
         onTap: () {

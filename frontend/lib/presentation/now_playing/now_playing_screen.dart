@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import '../../services/sleep_timer_service.dart';
 import '../playlist/add_to_playlist_sheet.dart';
 import 'now_playing_artwork.dart';
 import 'now_playing_sheets.dart';
+import 'now_playing_spectrum.dart';
 import 'now_playing_theme.dart';
 
 const _muted = Color(0xFFC1BDCD);
@@ -35,6 +37,17 @@ enum _PlayerLayout {
 }
 
 const _layoutStorageKey = 'nowPlayingLayout';
+const _spectrumStorageKey = 'nowPlayingSpectrum';
+bool get _supportsSpectrum =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+final _spectrumEnabledProvider = FutureProvider<bool>((ref) async {
+  return await ref
+          .watch(storageServiceProvider)
+          .getJson<bool>(_spectrumStorageKey) ??
+      false;
+});
+
 final _playerLayoutProvider = FutureProvider<_PlayerLayout>((ref) async {
   final saved = await ref
       .watch(storageServiceProvider)
@@ -135,6 +148,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     final cover = ref.watch(playerArtworkUrlProvider);
     final vinyl =
         ref.watch(_playerLayoutProvider).valueOrNull == _PlayerLayout.vinyl;
+    final showSpectrum =
+        _supportsSpectrum &&
+        !vinyl &&
+        _page == 0 &&
+        song != null &&
+        ref.watch(_spectrumEnabledProvider).valueOrNull == true;
     final shortcuts = _buildShortcuts(song, vinyl: vinyl);
     final details = _buildTrackDetails(
       song,
@@ -177,7 +196,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 }
                               },
                               children: [
-                                _buildCoverPage(cover, details, vinyl: vinyl),
+                                _buildCoverPage(
+                                  cover,
+                                  details,
+                                  vinyl: vinyl,
+                                  showSpectrum: showSpectrum,
+                                ),
                                 _buildLyrics(lyrics, lyricIndex),
                               ],
                             );
@@ -243,12 +267,27 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
   }
 
-  Widget _buildCoverPage(String? cover, Widget details, {required bool vinyl}) {
+  Widget _buildCoverPage(
+    String? cover,
+    Widget details, {
+    required bool vinyl,
+    required bool showSpectrum,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final height = constraints.maxHeight;
         final artSize = math.min(width * .60, math.max(112.0, height - 134));
+        final horizontalCover = Row(
+          children: [
+            SizedBox.square(
+              dimension: width * .405,
+              child: NowPlayingCover(url: cover, radius: 15),
+            ),
+            SizedBox(width: width * .055),
+            Expanded(child: details),
+          ],
+        );
         return SingleChildScrollView(
           primary: false,
           padding: const EdgeInsets.symmetric(horizontal: _sideInset),
@@ -266,18 +305,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         details,
                       ],
                     )
+                    : showSpectrum
+                    ? Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        horizontalCover,
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: NowPlayingSpectrum(
+                            key: ValueKey('horizontal-audio-spectrum'),
+                          ),
+                        ),
+                      ],
+                    )
                     : Align(
                       alignment: const Alignment(0, -.38),
-                      child: Row(
-                        children: [
-                          SizedBox.square(
-                            dimension: width * .405,
-                            child: NowPlayingCover(url: cover, radius: 15),
-                          ),
-                          SizedBox(width: width * .055),
-                          Expanded(child: details),
-                        ],
-                      ),
+                      child: horizontalCover,
                     ),
           ),
         );
@@ -514,6 +557,19 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           : null,
                   onTap: () => Navigator.pop(sheetContext, layout),
                 ),
+              if (_supportsSpectrum)
+                Consumer(
+                  builder: (context, ref, child) {
+                    final enabled = ref.watch(_spectrumEnabledProvider);
+                    return SwitchListTile(
+                      secondary: const Icon(Icons.graphic_eq_rounded),
+                      title: const Text('音乐频谱'),
+                      subtitle: const Text('在横向封面样式中显示'),
+                      value: enabled.valueOrNull ?? false,
+                      onChanged: enabled.hasValue ? _setSpectrumEnabled : null,
+                    );
+                  },
+                ),
             ],
           ),
     );
@@ -522,6 +578,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         .read(storageServiceProvider)
         .setJson(_layoutStorageKey, selected.name);
     if (mounted) ref.invalidate(_playerLayoutProvider);
+  }
+
+  Future<void> _setSpectrumEnabled(bool enabled) async {
+    await ref
+        .read(storageServiceProvider)
+        .setJson(_spectrumStorageKey, enabled);
+    if (mounted) ref.invalidate(_spectrumEnabledProvider);
   }
 
   void _openOption(_PlayerOption option, Song? song) {

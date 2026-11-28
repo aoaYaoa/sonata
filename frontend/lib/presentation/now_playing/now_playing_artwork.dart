@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../services/player_controller.dart';
 import '../../services/theme_controller.dart';
 import 'now_playing_theme.dart';
 
@@ -129,25 +130,62 @@ class NowPlayingCover extends StatelessWidget {
   }
 }
 
-class NowPlayingVinyl extends StatelessWidget {
+class NowPlayingVinyl extends ConsumerStatefulWidget {
   const NowPlayingVinyl({super.key, required this.url, required this.size});
 
   final String? url;
   final double size;
 
   @override
+  ConsumerState<NowPlayingVinyl> createState() => _NowPlayingVinylState();
+}
+
+class _NowPlayingVinylState extends ConsumerState<NowPlayingVinyl>
+    with SingleTickerProviderStateMixin {
+  late final _rotation = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 10),
+  );
+
+  @override
+  void dispose() {
+    _rotation.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isPlaying = ref.watch(
+      playerControllerProvider.select(
+        (state) => state.currentSong != null && state.isPlaying,
+      ),
+    );
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final shouldSpin = isPlaying && !reduceMotion;
+    if (shouldSpin && !_rotation.isAnimating) {
+      _rotation.repeat();
+    } else if (!shouldSpin && _rotation.isAnimating) {
+      _rotation.stop();
+    }
+
+    final size = widget.size;
     return SizedBox(
-      width: size * 1.23,
+      width: size * 1.29,
       height: size,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Positioned(
-            right: 0,
-            child: CustomPaint(
-              size: Size.square(size * .97),
-              painter: const _VinylGrooves(),
+            right: size * .06,
+            child: RotationTransition(
+              key: const ValueKey('vinyl-record'),
+              turns: _rotation,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(size * .97),
+                  painter: const _VinylGrooves(),
+                ),
+              ),
             ),
           ),
           Positioned(
@@ -166,7 +204,24 @@ class NowPlayingVinyl extends StatelessWidget {
               child: SizedBox.square(
                 key: const ValueKey('vinyl-cover'),
                 dimension: size,
-                child: NowPlayingCover(url: url, radius: 13),
+                child: NowPlayingCover(url: widget.url, radius: 13),
+              ),
+            ),
+          ),
+          Positioned(
+            top: size * .06,
+            right: size * .085,
+            child: AnimatedRotation(
+              turns: isPlaying ? 0 : -.08,
+              alignment: _VinylTonearm.pivot,
+              duration:
+                  reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 260),
+              curve: Curves.easeInOut,
+              child: CustomPaint(
+                size: Size(size * .20, size * .48),
+                painter: const _VinylTonearm(),
               ),
             ),
           ),
@@ -205,8 +260,75 @@ class _VinylGrooves extends CustomPainter {
     for (var ring = 6; ring < 20; ring++) {
       canvas.drawCircle(center, radius * ring / 20, groove);
     }
+    final highlight =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0x48BAB5CD)
+          ..strokeWidth = 1.2;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius * .9),
+      -.65,
+      .72,
+      false,
+      highlight,
+    );
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius * .8),
+      2.4,
+      .98,
+      false,
+      highlight,
+    );
   }
 
   @override
   bool shouldRepaint(covariant _VinylGrooves oldDelegate) => false;
+}
+
+class _VinylTonearm extends CustomPainter {
+  const _VinylTonearm();
+
+  static const pivot = Alignment(.50, -.76);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final hinge = pivot.alongSize(size);
+    final end = Offset(size.width * .22, size.height * .90);
+    final bend = Offset(size.width * .63, size.height * .69);
+    final arm =
+        Path()
+          ..moveTo(hinge.dx, hinge.dy)
+          ..quadraticBezierTo(bend.dx, bend.dy, end.dx, end.dy);
+    final metal =
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = size.width * .115
+          ..color = const Color(0xFF3A3746);
+    canvas.drawPath(arm, metal);
+    metal
+      ..strokeWidth = size.width * .055
+      ..color = const Color(0xFFD7D3E1);
+    canvas.drawPath(arm, metal);
+
+    final hardware = Paint()..color = const Color(0xFF373442);
+    canvas.drawCircle(hinge, size.width * .16, hardware);
+    hardware.color = const Color(0xFFD7D3E1);
+    canvas.drawCircle(hinge, size.width * .105, hardware);
+    hardware.color = const Color(0xFF797385);
+    canvas.drawCircle(hinge, size.width * .045, hardware);
+
+    metal
+      ..strokeWidth = size.width * .16
+      ..color = const Color(0xFFBEB8CC);
+    canvas.drawLine(
+      Offset(end.dx + size.width * .12, end.dy - size.width * .18),
+      end,
+      metal,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _VinylTonearm oldDelegate) => false;
 }
