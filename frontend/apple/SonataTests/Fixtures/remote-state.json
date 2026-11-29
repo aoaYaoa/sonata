@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-20T08:15:30.000Z",
+  "favorites": {
+    "updatedAt": "2026-11-20T08:15:30.000Z",
+    "songs": [
+      { "id": "186016", "name": "晴天", "artist": "周杰伦", "album": "叶惠美", "pic_id": "109951167069297580", "url_id": "186016", "lyric_id": "186016", "source": "netease" }
+    ]
+  },
+  "queue": {
+    "updatedAt": "2026-11-20T08:10:00.000Z",
+    "songs": [
+      { "id": "186016", "name": "晴天", "artist": "周杰伦", "album": "叶惠美", "pic_id": "", "url_id": "186016", "lyric_id": "", "source": "netease" }
+    ]
+  },
+  "settings": {
+    "updatedAt": "2026-11-20T08:00:00.000Z",
+    "data": {
+      "playbackQuality": "320",
+      "volume": 0.6,
+      "searchSource": "netease",
+      "discoverSource": "netease",
+      "debugMode": false,
+      "themeMode": "dark",
+      "eqPreset": "rock",
+      "playbackSpeed": 1.0,
+      "playerLayout": "vinyl"
+    }
+  },
+  "localSongs": {
+    "updatedAt": "2026-11-19T22:00:00.000Z",
+    "songs": []
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "direct": {
+    "url": "https://m701.music.126.net/example.mp3",
+    "quality": "320",
+    "bitrate": 320000,
+    "ext": "mp3",
+    "size": 8123456,
+    "preview": false
+  },
+  "arrayWrapped": [
+    { "url": "https://cdn.example.test/only.mp3", "quality": "128", "ext": "mp3", "size": 0, "bitrate": 0, "preview": true }
+  ],
+  "dataWrapped": { "data": { "url": "https://cdn.example.test/nested.flac", "quality": "flac", "ext": "flac" } },
+  "bareString": "https://cdn.example.test/bare.m4a",
+  "downgraded": { "url": "https://cdn.example.test/downgraded.mp3", "quality": "320", "ext": "mp3" }
+}

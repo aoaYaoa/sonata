@@ -1,0 +1,9 @@
+{
+  "leaderboards": [
+    { "id": "19723756", "name": "云音乐飙升榜", "source": "netease", "updateFrequency": "每天更新", "coverUrl": "https://p1.music.126.net/board.jpg" },
+    { "bangId": "16", "name": "酷狗 TOP500", "cover": "https://imge.kugou.com/board.jpg" }
+  ],
+  "songLists": [
+    { "id": "pl-1", "name": "深夜通勤", "creator": "示例用户", "pic": "https://p2.music.126.net/pl.jpg", "play_count": 120345, "desc": "适合夜路" }
+  ]
+}

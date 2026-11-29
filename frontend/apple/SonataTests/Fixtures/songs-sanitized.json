@@ -1,0 +1,47 @@
+[
+  {
+    "id": "186016",
+    "name": "晴天",
+    "artist": "周杰伦",
+    "album": "叶惠美",
+    "pic_id": "109951167069297580",
+    "url_id": "186016",
+    "lyric_id": "186016",
+    "source": "netease",
+    "pic_url": "https://p1.music.126.net/example.jpg",
+    "alt_ids": { "320": "186016", "flac": "186016" }
+  },
+  {
+    "id": "003OUlho2HcRHC",
+    "name": "夜曲",
+    "artist": "周杰伦",
+    "album": "十一月的萧邦",
+    "pic_id": "0001",
+    "url_id": "003OUlho2HcRHC",
+    "lyric_id": "003OUlho2HcRHC",
+    "source": "tencent",
+    "media_id": "003OUlho2HcRHC_mid",
+    "alt_ids": { "128": "M500001abc", "320": "M500002def" }
+  },
+  {
+    "id": "BV1xx411c7mD",
+    "name": "示例视频音轨",
+    "artist": "UP 主",
+    "album": "",
+    "pic_id": "",
+    "url_id": "BV1xx411c7mD",
+    "lyric_id": "",
+    "source": "bilibili",
+    "mv_id": "BV1xx411c7mD"
+  },
+  {
+    "id": "local-track-1",
+    "name": "本地测试音轨",
+    "artist": "本地",
+    "album": "沙盒",
+    "pic_id": "",
+    "url_id": "file:///tmp/sonata-fixture.mp3",
+    "lyric_id": "",
+    "source": "local"
+  }
+]

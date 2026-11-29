@@ -1,0 +1,14 @@
+{
+  "_comment": "从真机 Flutter 版 com.uonoe.solara 的 Library/Preferences plist 脱敏后提取的键形状。刻意保留真实数据的毛病：时间字符串外面套了引号、playedAt 没有时区后缀、标量以字符串形式存放。",
+  "flutter.playlistSongs": "[{\"id\":\"3465201773\",\"name\":\"心动一半\",\"artist\":\"Gareth.T\",\"album\":\"心动一半\",\"pic_id\":\"109951174340876814\",\"url_id\":\"3465201773\",\"lyric_id\":\"3465201773\",\"source\":\"netease\",\"pic_url\":\"https://p2.music.126.net/UlJ-JVVBZAgTICKFaQMnXw==/109951174340876814.jpg\"},{\"id\":\"3463348970\",\"name\":\"25°C\",\"artist\":\"万妮达Vinida Weng\",\"album\":\"25°C\",\"pic_id\":\"109951174311873351\",\"url_id\":\"3463348970\",\"lyric_id\":\"3463348970\",\"source\":\"netease\",\"pic_url\":\"https://p2.music.126.net/k-KDP3flnuAwHJdsIIV-Vw==/109951174311873351.jpg\"},{\"id\":\"27867073\",\"name\":\"연애의 조건 (LOVE OPTIONS)\",\"artist\":\"BESTie\",\"album\":\"연애의 조건 (Love Options)\",\"pic_id\":\"109951174317388290\",\"url_id\":\"27867073\",\"lyric_id\":\"27867073\",\"source\":\"netease\",\"pic_url\":\"https://p2.music.126.net/qQzg5t51Hqbv_oiyNcGT9Q==/109951174317388290.jpg\"}]",
+  "flutter.queueCurrentIndex": "1",
+  "flutter.queuePlayMode": "\"list\"",
+  "flutter.queueUpdatedAt": "\"\"2026-11-28T14:37:59.393564Z\"\"",
+  "flutter.lastPlaybackPosition": "191255",
+  "flutter.lastPlaybackDuration": "227776",
+  "flutter.listenHistory": "[{\"song\":{\"id\":\"3465263021\",\"name\":\"可我什么都不图\",\"artist\":\"XMASwu(吴骜)\",\"album\":\"可我什么都不图\",\"pic_id\":\"109951174341587792\",\"url_id\":\"3465263021\",\"lyric_id\":\"3465263021\",\"source\":\"netease\",\"pic_url\":\"https://p2.music.126.net/Nv-_38XU9AQsZFY_x1X9CQ==/109951174341587792.jpg\"},\"playedAt\":\"2026-11-28T22:37:59.517481\"},{\"song\":{\"id\":\"3453304463\",\"name\":\"降温\",\"artist\":\"Zzh\",\"album\":\"降温\",\"pic_id\":\"109951174163337450\",\"url_id\":\"3453304463\",\"lyric_id\":\"3453304463\",\"source\":\"netease\",\"pic_url\":\"https://p2.music.126.net/pbHcu5WSuWqOYOMdpkKaPg==/109951174163337450.jpg\"},\"playedAt\":\"2026-11-28T22:37:38.127249\"}]",
+  "flutter.settings": "{\"playbackQuality\":\"auto\",\"volume\":0.2,\"searchSource\":\"netease\",\"discoverSource\":\"netease\",\"debugMode\":false,\"themeMode\":\"system\",\"eqPreset\":\"flat\",\"playbackSpeed\":1.0}",
+  "flutter.settingsUpdatedAt": "\"\"2026-11-28T14:36:26.324040Z\"\"",
+  "flutter.nowPlayingLayout": "\"horizontal\"",
+  "flutter.nowPlayingSpectrum": "false"
+}
