@@ -170,6 +170,9 @@ final class PlaybackStore: ObservableObject {
             let position = snapshot.position
             Task { await loadCurrent(autoplay: true, resumeAt: position) }
         } else {
+            if snapshot.duration > 0, snapshot.position >= snapshot.duration {
+                seek(to: 0)
+            }
             engine.play()
             snapshot.isPlaying = true
             nowPlaying.setPlaybackRate(1)
@@ -207,6 +210,8 @@ final class PlaybackStore: ObservableObject {
         guard let nextIndex else {
             engine.pause()
             snapshot.isPlaying = false
+            nowPlaying.setPlaybackRate(0)
+            if !userInitiated { persistLocal() }
             return
         }
         currentIndex = nextIndex
@@ -239,6 +244,7 @@ final class PlaybackStore: ObservableObject {
     func seek(to time: TimeInterval) {
         engine.seek(to: time)
         snapshot.position = time
+        nowPlaying.setElapsed(time)
     }
 
     func setQuality(_ quality: String) {
@@ -494,6 +500,12 @@ final class PlaybackStore: ObservableObject {
                 snapshot.isLoading = false
             }
         case .playbackEnded:
+            guard loadedSongIdentity != nil, snapshot.isPlaying else { return }
+            snapshot.isLoading = false
+            if snapshot.duration > 0 {
+                snapshot.position = snapshot.duration
+                nowPlaying.setElapsed(snapshot.position)
+            }
             next(userInitiated: false)
         case .stalled(let stalled):
             snapshot.isLoading = stalled

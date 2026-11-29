@@ -19,7 +19,11 @@ struct NowPlayingScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var page = 0
+    #if os(iOS)
+    @GestureState private var dragPosition: TimeInterval?
+    #else
     @State private var scrub: (songID: String, position: TimeInterval)?
+    #endif
     @State private var optionPanel: OptionPanel?
     @State private var showQueue = false
     @State private var showAddPlaylist = false
@@ -416,9 +420,22 @@ struct NowPlayingScreen: View {
         let elapsed = playback.snapshot.position
         let position = elapsed.isFinite ? min(max(elapsed, 0), duration) : 0
         let songID = song?.identity
+        #if os(iOS)
+        let isScrubbing = dragPosition != nil
+        let shown = min(dragPosition ?? position, duration)
+        #else
         let isScrubbing = scrub != nil && scrub?.songID == songID
         let shown = isScrubbing ? min(scrub?.position ?? position, duration) : position
+        #endif
         return VStack(spacing: 0) {
+            #if os(iOS)
+            touchProgressTrack(position: shown, duration: duration) { target in
+                guard let songID, playback.snapshot.song?.identity == songID,
+                      playback.snapshot.duration > 0 else { return }
+                playback.seek(to: min(target, playback.snapshot.duration))
+            }
+            .id(songID)
+            #else
             Slider(
                 value: Binding(
                     get: { shown },
@@ -448,6 +465,7 @@ struct NowPlayingScreen: View {
             .frame(minHeight: 44)
             .accessibilityLabel("播放进度")
             .accessibilityValue("\(Self.format(shown)) / \(Self.format(duration))")
+            #endif
 
             HStack {
                 Text(Self.format(shown))
@@ -460,6 +478,63 @@ struct NowPlayingScreen: View {
             .accessibilityHidden(true)
         }
     }
+
+    #if os(iOS)
+    private func touchProgressTrack(
+        position: TimeInterval,
+        duration: TimeInterval,
+        seek: @escaping (TimeInterval) -> Void
+    ) -> some View {
+        GeometryReader { geometry in
+            let thumbWidth: CGFloat = 28
+            let inset = thumbWidth / 2
+            let trackWidth = max(0, geometry.size.width - thumbWidth)
+            let progress = duration > 0 ? position / duration : 0
+            let filledWidth = trackWidth * progress
+            let centerY = geometry.size.height / 2
+            let seekPosition: (CGFloat) -> TimeInterval = { location in
+                guard trackWidth > 0 else { return 0 }
+                return duration * min(max((location - inset) / trackWidth, 0), 1)
+            }
+
+            ZStack {
+                Capsule()
+                    .fill(white.opacity(0.24))
+                    .frame(width: trackWidth, height: 4)
+                    .position(x: geometry.size.width / 2, y: centerY)
+                Capsule()
+                    .fill(white)
+                    .frame(width: filledWidth, height: 4)
+                    .position(x: inset + filledWidth / 2, y: centerY)
+                Capsule()
+                    .fill(white)
+                    .frame(width: thumbWidth, height: 16)
+                    .position(x: inset + filledWidth, y: centerY)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($dragPosition) { value, preview, _ in
+                        preview = seekPosition(value.location.x)
+                    }
+                    .onEnded { value in
+                        seek(seekPosition(value.location.x))
+                    }
+            )
+        }
+        .frame(height: 44)
+        .accessibilityRepresentation {
+            Slider(
+                value: Binding(get: { position }, set: seek),
+                in: 0...(duration > 0 ? duration : 1)
+            )
+            .accessibilityLabel("播放进度")
+            .accessibilityValue("\(Self.format(position)) / \(Self.format(duration))")
+        }
+        .disabled(duration <= 0)
+        .opacity(duration > 0 ? 1 : 0.4)
+    }
+    #endif
 
     private static func format(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "00:00" }

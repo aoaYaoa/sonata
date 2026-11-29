@@ -1,3 +1,5 @@
+import AVFoundation
+import Combine
 import XCTest
 @testable import Sonata
 
@@ -77,6 +79,43 @@ final class PlaybackStoreTests: XCTestCase {
         XCTAssertTrue(store.snapshot.isPlaying)
         XCTAssertEqual(engine.loadedURLs.last?.absoluteString, "https://cdn.test/1.mp3")
         XCTAssertEqual(library.history.first?.id, "1", "播放要进历史")
+    }
+
+    func testNativeSeekReportsLatestPositionWhilePaused() async throws {
+        let directory = makeTempFileURL().deletingLastPathComponent()
+        let url = directory.appendingPathComponent("seek.caf")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?.pointee)
+        samples.initialize(repeating: 0, count: Int(buffer.frameLength))
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+        }
+
+        let nativeEngine = QueuePlayerEngine()
+        defer { nativeEngine.stop() }
+        let ready = expectation(description: "音频可播放")
+        var reportedPositions: [TimeInterval] = []
+        nativeEngine.onEvent = { event in
+            switch event {
+            case .readyToPlay: ready.fulfill()
+            case .timeChanged(let position): reportedPositions.append(position)
+            default: break
+            }
+        }
+        try await nativeEngine.load(url: url, autoplay: false)
+        await fulfillment(of: [ready], timeout: 5)
+        nativeEngine.seek(to: 8)
+        reportedPositions.removeAll()
+        nativeEngine.seek(to: 3)
+        await settle(seconds: 0.75)
+
+        XCTAssertEqual(nativeEngine.currentTime(), 3, accuracy: 0.05)
+        XCTAssertEqual(try XCTUnwrap(reportedPositions.last), 3, accuracy: 0.05)
+        XCTAssertTrue(reportedPositions.allSatisfy { abs($0 - 3) <= 0.05 }, "\(reportedPositions)")
     }
 
     func testLoadsLyricsInParallel() async throws {
@@ -244,6 +283,53 @@ final class PlaybackStoreTests: XCTestCase {
     }
 
     // MARK: - 模式
+
+    func testNativePlaybackAdvancesFromHistoryAndStopsAtEndOfQueue() async throws {
+        let directory = makeTempFileURL().deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 33_075))
+        buffer.frameLength = buffer.frameCapacity
+        let samples = try XCTUnwrap(buffer.floatChannelData?.pointee)
+        samples.initialize(repeating: 0, count: Int(buffer.frameLength))
+        let history = [song("1"), song("2"), song("3")]
+        for item in history.reversed() {
+            let url = directory.appendingPathComponent("\(item.id).caf")
+            let file = try AVAudioFile(forWriting: url, settings: format.settings)
+            try file.write(from: buffer)
+            library.recordHistory(item)
+        }
+        resolver.urlBuilder = { id in directory.appendingPathComponent("\(id).caf").absoluteString }
+
+        let nativeEngine = QueuePlayerEngine()
+        let player = PlaybackStore(engine: nativeEngine, library: library, settings: settings,
+                                   resolver: resolver, lyricProvider: FakeLyricProvider())
+        player.mode = .sequential
+        let reachedEnd = expectation(description: "从历史第二首自动切到第三首，播完后停止")
+        var playedLastSong = false
+        let subscription = player.$snapshot.sink { snapshot in
+            guard snapshot.song?.id == "3" else { return }
+            if snapshot.isPlaying, snapshot.position > 0 {
+                playedLastSong = true
+            } else if playedLastSong, !snapshot.isPlaying, !snapshot.isLoading {
+                playedLastSong = false
+                reachedEnd.fulfill()
+            }
+        }
+        defer {
+            subscription.cancel()
+            nativeEngine.stop()
+        }
+
+        player.play(songs: library.history, startAt: 1)
+        await fulfillment(of: [reachedEnd], timeout: 8)
+
+        XCTAssertEqual(player.currentIndex, 2)
+        XCTAssertEqual(player.snapshot.song?.id, "3")
+        XCTAssertFalse(player.snapshot.isPlaying)
+        XCTAssertFalse(player.snapshot.isLoading)
+        XCTAssertEqual(resolver.count(for: "3"), 1)
+    }
 
     func testSequentialStopsAtEnd() async throws {
         store.mode = .sequential

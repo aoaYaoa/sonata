@@ -12,8 +12,10 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
     private let player = AVQueuePlayer()
     private var timeObserver: Any?
     private var itemObservers: [NSKeyValueObservation] = []
+    private var endObserver: NSObjectProtocol?
     private var lastStalled = false
     private var loadedURL: URL?
+    private var pendingSeekID: UUID?
     /// 暂停状态下设置的倍速，等真正 `play()` 时再套用（`defaultRate` 要求 macOS 13）。
     private var pendingRate: Float = 1.0
 
@@ -23,12 +25,14 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
         player.automaticallyWaitsToMinimizeStalling = true
         configureAudioSession()
         addPeriodicObserver()
-        observeBufferedRanges()
     }
 
     deinit {
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
+        }
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
         }
     }
 
@@ -44,22 +48,47 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
 
     private func addPeriodicObserver() {
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.onEvent?(.timeChanged(time.seconds))
+            if self.pendingSeekID == nil {
+                self.reportCurrentTime()
+            }
             self.reportBufferedRanges()
             self.reportStallState()
         }
     }
 
-    private func observeBufferedRanges() {
-        guard let item = player.currentItem else { return }
+    private func reportCurrentTime() {
+        guard player.currentItem != nil else { return }
+        let position = currentTime()
+        guard position.isFinite else { return }
+        onEvent?(.timeChanged(position))
+    }
+
+    private func observe(_ item: AVPlayerItem) {
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification,
+            object: item,
+            queue: .main
+        ) { [weak self, weak item] _ in
+            Task { @MainActor in
+                guard let self, let item, self.player.currentItem === item else { return }
+                self.onEvent?(.playbackEnded)
+            }
+        }
         itemObservers = [
             item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
                 Task { @MainActor in
                     guard let self, self.player.currentItem === item else { return }
                     switch item.status {
                     case .readyToPlay:
+                        #if os(iOS)
+                        if let url = self.loadedURL, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                           url.pathExtension.lowercased() == "flac",
+                           item.duration.seconds.isFinite, item.duration.seconds > 0 {
+                            item.forwardPlaybackEndTime = item.duration
+                        }
+                        #endif
                         self.onEvent?(.readyToPlay(duration: item.duration.seconds))
                     case .failed:
                         let message = item.error?.localizedDescription ?? "音频加载失败"
@@ -69,10 +98,23 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
                     }
                 }
             },
-            item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] _, _ in
-                Task { @MainActor in self?.reportStallState() }
+            item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] item, _ in
+                Task { @MainActor in
+                    guard let self, self.player.currentItem === item else { return }
+                    self.reportStallState()
+                }
             },
         ]
+    }
+
+    private func removeItemObservers() {
+        itemObservers.removeAll()
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        lastStalled = false
+        pendingSeekID = nil
     }
 
     private func reportBufferedRanges() {
@@ -92,14 +134,14 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
 
     func load(url: URL, autoplay: Bool) async throws {
         loadedURL = url
-        itemObservers.removeAll()
+        removeItemObservers()
         player.removeAllItems()
         let item = AVPlayerItem(url: url)
         guard player.canInsert(item, after: nil) else {
             throw InvalidResponseError(detail: "无法加载音频地址")
         }
+        observe(item)
         player.insert(item, after: nil)
-        observeBufferedRanges()
         if autoplay {
             player.play()
         }
@@ -117,8 +159,17 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
     }
 
     func seek(to time: TimeInterval) {
+        guard time.isFinite, player.currentItem != nil else { return }
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
-        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        let seekID = UUID()
+        pendingSeekID = seekID
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.pendingSeekID == seekID else { return }
+                self.pendingSeekID = nil
+                self.reportCurrentTime()
+            }
+        }
     }
 
     func setRate(_ rate: Float) {
@@ -141,6 +192,7 @@ final class QueuePlayerEngine: NSObject, PlaybackEngine {
 
     func stop() {
         player.pause()
+        removeItemObservers()
         player.removeAllItems()
         loadedURL = nil
     }
